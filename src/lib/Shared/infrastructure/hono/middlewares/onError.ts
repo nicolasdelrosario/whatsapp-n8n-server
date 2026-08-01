@@ -9,16 +9,21 @@ export const onError: ErrorHandler = (err, c) => {
   const currentStatus =
     "status" in err ? (err.status as StatusCode) : c.res.status;
 
-  const statusCode =
-    currentStatus !== HttpStatusCodes.OK
+  const isInvalidJson = err instanceof SyntaxError;
+  const statusCode = isInvalidJson
+    ? HttpStatusCodes.BAD_REQUEST
+    : currentStatus !== HttpStatusCodes.OK
       ? currentStatus
       : HttpStatusCodes.INTERNAL_SERVER_ERROR;
+  const response: { message: string; stack?: string } = {
+    message: isInvalidJson
+      ? "Invalid JSON body"
+      : isProd
+        ? "Internal Server Error"
+        : err.message,
+  };
 
-  return c.json(
-    {
-      message: err.message,
-      stack: isProd ? undefined : err.stack,
-    },
-    statusCode as ContentfulStatusCode,
-  );
+  if (!isProd && !isInvalidJson) response.stack = err.stack;
+
+  return c.json(response, statusCode as ContentfulStatusCode);
 };

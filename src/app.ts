@@ -1,12 +1,17 @@
 import { serve } from "@hono/node-server";
+import { Hono } from "hono";
 import { env } from "@/lib/Shared/infrastructure/config/env";
 import { createApp } from "@/lib/Shared/infrastructure/hono/createApp";
 import { registerRoutes } from "@/lib/Shared/infrastructure/routes/registerRoutes";
 import { initializeClient } from "@/lib/Whatsapp/infrastructure/WhatsappClient";
 
-const app = createApp();
+const api = createApp();
 
-registerRoutes(app);
+registerRoutes(api);
+
+const app = new Hono();
+app.get("/", (c) => c.redirect("/api/v1/docs"));
+app.route("/", api);
 
 console.log("WhatsApp client initialization started");
 initializeClient();
