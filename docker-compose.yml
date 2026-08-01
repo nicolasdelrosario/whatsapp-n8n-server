@@ -7,11 +7,15 @@ services:
     environment:
       PORT: 3000
       NODE_ENV: production
-      API_KEY: ${API_KEY:-replace-with-a-long-random-secret}
+      API_KEY: ${API_KEY:-}
       BROADCAST_DELAY_MS: 1500
+      RATE_LIMIT_MAX_REQUESTS: 60
+      RATE_LIMIT_WINDOW_MS: 60000
       POSTGRES_URL: ${POSTGRES_URL:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     ports:
-      - "3000:3000"
+      - "${HOST_PORT:-3000}:3000"
     volumes:
       - whatsapp-session:/app/.wwebjs_auth
     healthcheck:
@@ -20,7 +24,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:3000/api/v1/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+           "fetch('http://127.0.0.1:3000/api/v1/health/ready').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
         ]
       interval: 30s
       timeout: 10s

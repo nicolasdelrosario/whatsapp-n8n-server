@@ -24,12 +24,18 @@ Use the same variables as `.env.example`:
 ```env
 PORT=3000
 NODE_ENV=production
-API_KEY=replace-with-a-long-random-secret
+API_KEY=generate-a-long-random-secret
 BROADCAST_DELAY_MS=1500
+RATE_LIMIT_MAX_REQUESTS=60
+RATE_LIMIT_WINDOW_MS=60000
 POSTGRES_URL=
+WEBHOOK_URL=
+WEBHOOK_SECRET=
 ```
 
 `POSTGRES_URL` is optional. When it is empty, the container uses local filesystem session storage in `.wwebjs_auth`. When it is set, the container uses PostgreSQL-backed `RemoteAuth` and creates the `wwebjs_sessions` table automatically.
+
+Set both `WEBHOOK_URL` and `WEBHOOK_SECRET` to deliver incoming WhatsApp messages to n8n. Requests include an HMAC SHA-256 `x-webhook-signature` header.
 
 ## Docker Compose workflow
 
@@ -60,7 +66,8 @@ docker compose logs -f app
 5. Verify the health endpoint.
 
 ```bash
-curl http://YOUR_VPS_IP:3000/api/v1/health
+curl http://YOUR_VPS_IP:3000/api/v1/health/live
+curl http://YOUR_VPS_IP:3000/api/v1/health/ready
 ```
 
 For a local Docker smoke test that builds the image, starts Compose, checks health, and tears it down:
@@ -77,6 +84,9 @@ npm run smoke:docker
 - Use `GET /api/v1/status` with `x-api-key` to inspect the WhatsApp connection state without requesting the QR payload.
 - Put the service behind HTTPS before exposing it to the internet.
 - Rotate the API key if it is ever exposed.
+- Broadcasts are limited to 100 recipients, process sequentially and return a job ID; query `GET /api/v1/broadcasts/:id` for completion.
+- Broadcast jobs are stored in memory and do not survive container restarts.
+- `Idempotency-Key` prevents duplicate processing during client retries within the same process; it is not persisted across restarts.
 
 ## Operational checklist
 
