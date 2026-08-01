@@ -24,6 +24,7 @@ function createRepositorySpy() {
     },
     broadcastMessage: async (message, delay) => {
       calls.broadcastMessage.push({ message, delay });
+      return { sent: message.toPrimitives().chatIds.length, failed: [] };
     },
   };
 
@@ -94,6 +95,22 @@ test("BroadcastMessageUseCase builds the broadcast model and forwards the delay"
     message: "Group update",
   });
   assert.equal(calls.broadcastMessage[0]?.delay, 750);
+});
+
+test("BroadcastMessageUseCase removes duplicate recipients", async () => {
+  const { calls, repository } = createRepositorySpy();
+  const useCase = new BroadcastMessageUseCase(repository);
+
+  await useCase.run(
+    ["51987654321", "51987654321", "51987654322"],
+    "Group update",
+    750,
+  );
+
+  assert.deepEqual(calls.broadcastMessage[0]?.message.toPrimitives(), {
+    chatIds: ["51987654321", "51987654322"],
+    message: "Group update",
+  });
 });
 
 test("BroadcastMessageUseCase throws when a chatId in the array is invalid", async () => {

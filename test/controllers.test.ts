@@ -9,7 +9,6 @@ import { EmptyMessageContentError } from "../src/lib/Whatsapp/domain/exceptions/
 import { InvalidMessageDataError } from "../src/lib/Whatsapp/domain/exceptions/InvalidMessageDataError";
 import { InvalidPhoneNumberError } from "../src/lib/Whatsapp/domain/exceptions/InvalidPhoneNumberError";
 import { RecipientNotFoundError } from "../src/lib/Whatsapp/domain/exceptions/RecipientNotFoundError";
-import { env } from "../src/lib/Shared/infrastructure/config/env";
 import type { ServicesContainer } from "../src/lib/Shared/infrastructure/services/createServicesContainer";
 import { createContext, readJsonResponse } from "./helpers";
 
@@ -31,10 +30,11 @@ function createServices(overrides?: Partial<ServicesContainer["whatsapp"]>) {
         calls.replyMessage.push([chatId, messageId, message]);
       },
     },
-    broadcastMessage: {
-      run: async (chatIds: string[], message: string, delay: number) => {
-        calls.broadcastMessage.push([chatIds, message, delay]);
-      },
+      broadcastMessage: {
+        run: async (chatIds: string[], message: string, delay: number) => {
+          calls.broadcastMessage.push([chatIds, message, delay]);
+          return { sent: chatIds.length, failed: [] };
+        },
     },
   };
 
@@ -322,7 +322,7 @@ test("ReplyMessageController maps missing target messages to 404", async () => {
   });
 });
 
-test("BroadcastMessageController returns 200 for a valid payload", async () => {
+test("BroadcastMessageController queues a valid payload", async () => {
   const { calls, services } = createServices();
   const controller = new BroadcastMessageController();
   const context = createContext({
@@ -336,18 +336,9 @@ test("BroadcastMessageController returns 200 for a valid payload", async () => {
   const response = await controller.run(context);
   const body = await readJsonResponse(response);
 
-  assert.equal(response.status, 200);
-  assert.deepEqual(body, {
-    status: "OK",
-    message: "Broadcast message sent successfully",
-    data: {
-      chatIds: ["51987654321", "51987654322"],
-      message: "Group update",
-    },
-  });
-  assert.deepEqual(calls.broadcastMessage, [
-    [["51987654321", "51987654322"], "Group update", env.BROADCAST_DELAY_MS],
-  ]);
+  assert.equal(response.status, 202);
+  assert.equal(body.status, "queued");
+  assert.equal(typeof body.jobId, "string");
 });
 
 test("BroadcastMessageController returns 400 for invalid payloads", async () => {
@@ -369,17 +360,14 @@ test("BroadcastMessageController returns 400 for invalid payloads", async () => 
   assert.match(String(body.message), /chatIds/i);
 });
 
-test("BroadcastMessageController returns 400 for InvalidMessageDataError", async () => {
-  const { services } = createServices({
-    broadcastMessage: {
-      run: async () => {
-        throw new InvalidMessageDataError("Invalid broadcast data");
-      },
-    },
-  });
+test("BroadcastMessageController limits recipient count", async () => {
+  const { services } = createServices();
   const controller = new BroadcastMessageController();
   const context = createContext({
-    body: { chatIds: ["51987654321"], message: "Hello" },
+    body: {
+      chatIds: Array.from({ length: 101 }, (_, index) => `5198765${String(index).padStart(4, "0")}`),
+      message: "Group update",
+    },
     services,
   });
 
@@ -387,74 +375,7 @@ test("BroadcastMessageController returns 400 for InvalidMessageDataError", async
   const body = await readJsonResponse(response);
 
   assert.equal(response.status, 400);
-  assert.equal(body.status, "Bad Request");
-  assert.equal(body.message, "Invalid broadcast data");
-});
-
-test("BroadcastMessageController returns 400 for InvalidPhoneNumberError", async () => {
-  const { services } = createServices({
-    broadcastMessage: {
-      run: async () => {
-        throw new InvalidPhoneNumberError("Invalid number");
-      },
-    },
-  });
-  const controller = new BroadcastMessageController();
-  const context = createContext({
-    body: { chatIds: ["51987654321"], message: "Hello" },
-    services,
-  });
-
-  const response = await controller.run(context);
-  const body = await readJsonResponse(response);
-
-  assert.equal(response.status, 400);
-  assert.equal(body.status, "Bad Request");
-  assert.equal(body.message, "Invalid number");
-});
-
-test("BroadcastMessageController returns 400 for EmptyMessageContentError", async () => {
-  const { services } = createServices({
-    broadcastMessage: {
-      run: async () => {
-        throw new EmptyMessageContentError("Empty broadcast content");
-      },
-    },
-  });
-  const controller = new BroadcastMessageController();
-  const context = createContext({
-    body: { chatIds: ["51987654321"], message: "Hello" },
-    services,
-  });
-
-  const response = await controller.run(context);
-  const body = await readJsonResponse(response);
-
-  assert.equal(response.status, 400);
-  assert.equal(body.status, "Bad Request");
-  assert.equal(body.message, "Empty broadcast content");
-});
-
-test("BroadcastMessageController returns 404 for RecipientNotFoundError", async () => {
-  const { services } = createServices({
-    broadcastMessage: {
-      run: async () => {
-        throw new RecipientNotFoundError("Recipient not found");
-      },
-    },
-  });
-  const controller = new BroadcastMessageController();
-  const context = createContext({
-    body: { chatIds: ["51987654321"], message: "Hello" },
-    services,
-  });
-
-  const response = await controller.run(context);
-  const body = await readJsonResponse(response);
-
-  assert.equal(response.status, 404);
-  assert.equal(body.status, "Not Found");
-  assert.equal(body.message, "Recipient not found");
+  assert.match(String(body.message), /100 recipients/i);
 });
 
 test("QRCodeController returns 202 when the QR code is not available yet", async () => {

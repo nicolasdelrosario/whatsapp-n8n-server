@@ -12,18 +12,35 @@ expand(
   }),
 );
 
-const ZodEnvSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "production", "test"])
-    .default("development"),
-  PORT: z.coerce.number().int().positive().default(3000),
-  API_KEY: z.string().min(1),
-  BROADCAST_DELAY_MS: z.coerce.number().int().nonnegative().default(1500),
-  POSTGRES_URL: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.string().url().optional(),
-  ),
-});
+const optionalString = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.string().min(1).optional(),
+);
+
+const ZodEnvSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "production", "test"])
+      .default("development"),
+    PORT: z.coerce.number().int().positive().default(3000),
+    API_KEY: z.string().min(1),
+    BROADCAST_DELAY_MS: z.coerce.number().int().nonnegative().default(1500),
+    RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(60),
+    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+    POSTGRES_URL: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().url().optional(),
+    ),
+    WEBHOOK_URL: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().url().optional(),
+    ),
+    WEBHOOK_SECRET: optionalString,
+  })
+  .refine((value) => !value.WEBHOOK_URL || value.WEBHOOK_SECRET, {
+    message: "WEBHOOK_SECRET is required when WEBHOOK_URL is set",
+    path: ["WEBHOOK_SECRET"],
+  });
 
 const parsedEnv = ZodEnvSchema.safeParse(process.env);
 

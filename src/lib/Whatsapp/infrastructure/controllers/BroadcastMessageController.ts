@@ -11,8 +11,8 @@ import type { ServicesContainer } from "@/lib/Shared/infrastructure/services/cre
 import { EmptyMessageContentError } from "@/lib/Whatsapp/domain/exceptions/EmptyMessageContentError";
 import { InvalidMessageDataError } from "@/lib/Whatsapp/domain/exceptions/InvalidMessageDataError";
 import { InvalidPhoneNumberError } from "@/lib/Whatsapp/domain/exceptions/InvalidPhoneNumberError";
-import { RecipientNotFoundError } from "@/lib/Whatsapp/domain/exceptions/RecipientNotFoundError";
 import { broadcastMessageSchema } from "@/lib/Whatsapp/infrastructure/schemas/whatsappSchemas";
+import { broadcastQueue } from "@/lib/Whatsapp/infrastructure/services/BroadcastQueue";
 
 export class BroadcastMessageController implements Controller {
   async run(
@@ -22,19 +22,20 @@ export class BroadcastMessageController implements Controller {
       const services = c.get("services") as ServicesContainer;
       const payload = broadcastMessageSchema.parse(await c.req.json());
 
-      await services.whatsapp.broadcastMessage.run(
-        payload.chatIds,
-        payload.message,
-        env.BROADCAST_DELAY_MS,
+      const job = broadcastQueue.enqueue(() =>
+        services.whatsapp.broadcastMessage.run(
+          payload.chatIds,
+          payload.message,
+          env.BROADCAST_DELAY_MS,
+        ),
       );
 
       return c.json(
         {
-          status: HttpStatusPhrases.OK,
-          message: "Broadcast message sent successfully",
-          data: payload,
+          status: "queued",
+          jobId: job.id,
         },
-        HttpStatusCodes.OK,
+        HttpStatusCodes.ACCEPTED,
       );
     } catch (error) {
       if (
@@ -45,13 +46,6 @@ export class BroadcastMessageController implements Controller {
         return c.json(
           { status: HttpStatusPhrases.BAD_REQUEST, message: error.message },
           HttpStatusCodes.BAD_REQUEST,
-        );
-      }
-
-      if (error instanceof RecipientNotFoundError) {
-        return c.json(
-          { status: HttpStatusPhrases.NOT_FOUND, message: error.message },
-          HttpStatusCodes.NOT_FOUND,
         );
       }
 

@@ -22,7 +22,8 @@ export const replyMessageSchema = z.object({
 export const broadcastMessageSchema = z.object({
   chatIds: z
     .array(phoneNumberSchema)
-    .min(1, "chatIds must contain at least one recipient"),
+    .min(1, "chatIds must contain at least one recipient")
+    .max(100, "chatIds cannot contain more than 100 recipients"),
   message: messageSchema,
 });
 

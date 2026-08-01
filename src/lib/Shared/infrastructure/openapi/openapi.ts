@@ -48,6 +48,35 @@ export const openApiDocument = {
         },
       },
     },
+    "/health/live": {
+      get: {
+        tags: ["System"],
+        summary: "Check HTTP process liveness.",
+        responses: { 200: { description: "HTTP process is live." } },
+      },
+    },
+    "/health/ready": {
+      get: {
+        tags: ["System"],
+        summary: "Check WhatsApp readiness.",
+        responses: {
+          200: { description: "WhatsApp client is ready." },
+          503: { description: "WhatsApp client is not ready." },
+        },
+      },
+    },
+    "/metrics": {
+      get: {
+        tags: ["System"],
+        summary: "Expose Prometheus request counters.",
+        responses: {
+          200: {
+            description: "Prometheus text metrics.",
+            content: { "text/plain": { schema: { type: "string" } } },
+          },
+        },
+      },
+    },
     "/qr-code": {
       get: {
         tags: ["WhatsApp"],
@@ -103,6 +132,14 @@ export const openApiDocument = {
         tags: ["WhatsApp"],
         summary: "Send a message to a WhatsApp chat.",
         security: [{ apiKeyAuth: [] }],
+        parameters: [
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: false,
+            schema: { type: "string", maxLength: 128 },
+          },
+        ],
         requestBody: {
           required: true,
           content: {
@@ -141,6 +178,14 @@ export const openApiDocument = {
         tags: ["WhatsApp"],
         summary: "Reply to an existing WhatsApp message.",
         security: [{ apiKeyAuth: [] }],
+        parameters: [
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: false,
+            schema: { type: "string", maxLength: 128 },
+          },
+        ],
         requestBody: {
           required: true,
           content: {
@@ -180,6 +225,14 @@ export const openApiDocument = {
         tags: ["WhatsApp"],
         summary: "Send the same message to multiple chats.",
         security: [{ apiKeyAuth: [] }],
+        parameters: [
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: false,
+            schema: { type: "string", maxLength: 128 },
+          },
+        ],
         requestBody: {
           required: true,
           content: {
@@ -198,20 +251,48 @@ export const openApiDocument = {
           },
         },
         responses: {
-          200: {
-            description: "Broadcast sent successfully.",
+          202: {
+            description: "Broadcast queued successfully.",
             content: {
               "application/json": {
                 schema: {
-                  $ref: "#/components/schemas/BroadcastMessageResponse",
+                  $ref: "#/components/schemas/BroadcastQueuedResponse",
                 },
               },
             },
           },
           400: { description: "Invalid request data." },
           401: { description: "Missing or invalid API key." },
-          404: { description: "One of the recipients was not found." },
           500: { description: "Unexpected server error." },
+        },
+      },
+    },
+    "/broadcasts/{id}": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "Get broadcast job status.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: { type: "string", format: "uuid" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Current broadcast job state.",
+            content: {
+              "application/json": {
+                schema: {
+                  $ref: "#/components/schemas/BroadcastJobResponse",
+                },
+              },
+            },
+          },
+          401: { description: "Missing or invalid API key." },
+          404: { description: "Broadcast job not found." },
         },
       },
     },
@@ -327,31 +408,50 @@ export const openApiDocument = {
           chatIds: {
             type: "array",
             minItems: 1,
+            maxItems: 100,
             items: { type: "string", example: "51123456789" },
           },
           message: { type: "string", minLength: 1 },
         },
       },
-      BroadcastMessageResponse: {
+      BroadcastQueuedResponse: {
         type: "object",
-        required: ["status", "message", "data"],
+        required: ["status", "jobId"],
         properties: {
-          status: { type: "string", example: "OK" },
-          message: {
+          status: { type: "string", enum: ["queued"] },
+          jobId: { type: "string", format: "uuid" },
+        },
+      },
+      BroadcastJobResponse: {
+        type: "object",
+        required: ["id", "status", "createdAt"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          status: {
             type: "string",
-            example: "Broadcast message sent successfully",
+            enum: ["queued", "processing", "completed", "partial", "failed"],
           },
-          data: {
+          createdAt: { type: "string", format: "date-time" },
+          completedAt: { type: "string", format: "date-time" },
+          result: {
             type: "object",
-            required: ["chatIds", "message"],
+            required: ["sent", "failed"],
             properties: {
-              chatIds: {
+              sent: { type: "integer", minimum: 0 },
+              failed: {
                 type: "array",
-                items: { type: "string" },
+                items: {
+                  type: "object",
+                  required: ["chatId", "reason"],
+                  properties: {
+                    chatId: { type: "string" },
+                    reason: { type: "string" },
+                  },
+                },
               },
-              message: { type: "string" },
             },
           },
+          error: { type: "string" },
         },
       },
     },

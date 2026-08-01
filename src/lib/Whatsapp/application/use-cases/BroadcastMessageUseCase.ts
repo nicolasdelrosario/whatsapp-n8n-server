@@ -7,13 +7,20 @@ export class BroadcastMessageUseCase {
   constructor(private readonly repository: WhatsappRepository) {}
 
   async run(chatIds: string[], message: string, delay: number) {
-    const chatIdObjects = chatIds.map((id) => new ChatId(id));
+    const chatIdObjects = [
+      ...new Map(
+        chatIds.map((id) => {
+          const chatId = new ChatId(id);
+          return [chatId.value, chatId];
+        }),
+      ).values(),
+    ];
 
     const broadcastMessage = new BroadcastMessage(
       chatIdObjects,
       new MessageContent(message),
     );
 
-    await this.repository.broadcastMessage(broadcastMessage, delay);
+    return this.repository.broadcastMessage(broadcastMessage, delay);
   }
 }

@@ -2,11 +2,20 @@ import { RecipientNotFoundError } from "@/lib/Whatsapp/domain/exceptions/Recipie
 import type { BroadcastMessage } from "@/lib/Whatsapp/domain/model/BroadcastMessage";
 import type { Message } from "@/lib/Whatsapp/domain/model/Message";
 import type { ReplyMessage } from "@/lib/Whatsapp/domain/model/ReplyMessage";
-import type { WhatsappRepository } from "@/lib/Whatsapp/domain/repository/WhatsappRepository";
+import type {
+  BroadcastResult,
+  WhatsappRepository,
+} from "@/lib/Whatsapp/domain/repository/WhatsappRepository";
 import { getWhatsAppClient } from "@/lib/Whatsapp/infrastructure/WhatsappClient";
 import { WhatsappClientIsNotReadyError } from "../../domain/exceptions/WhatsappClientIsNotReadyError";
+import { isRetryableWhatsappError, withRetries } from "./retry";
 
 const WHATSAPP_SUFFIX = "@c.us";
+const RETRY_OPTIONS = {
+  maxRetries: 2,
+  delayMs: 1000,
+  shouldRetry: isRetryableWhatsappError,
+};
 
 export class WhatsappService implements WhatsappRepository {
   private async getReadyClient() {
@@ -29,7 +38,10 @@ export class WhatsappService implements WhatsappRepository {
     }
 
     const client = await this.getReadyClient();
-    await client.sendMessage(`${chatId}${WHATSAPP_SUFFIX}`, text);
+    await withRetries(
+      () => client.sendMessage(`${chatId}${WHATSAPP_SUFFIX}`, text),
+      RETRY_OPTIONS,
+    );
   }
 
   async replyMessage(replyMessage: ReplyMessage): Promise<void> {
@@ -48,17 +60,20 @@ export class WhatsappService implements WhatsappRepository {
         throw new RecipientNotFoundError("Target message not found");
       }
 
-      await targetMessage.reply(message);
+      await withRetries(() => targetMessage.reply(message), RETRY_OPTIONS);
       return;
     }
 
-    await client.sendMessage(`${chatId}${WHATSAPP_SUFFIX}`, message);
+    await withRetries(
+      () => client.sendMessage(`${chatId}${WHATSAPP_SUFFIX}`, message),
+      RETRY_OPTIONS,
+    );
   }
 
   async broadcastMessage(
     broadcastMessage: BroadcastMessage,
     delay: number,
-  ): Promise<void> {
+  ): Promise<BroadcastResult> {
     const { chatIds, message } = broadcastMessage.toPrimitives();
 
     if (!chatIds || !message) {
@@ -66,11 +81,29 @@ export class WhatsappService implements WhatsappRepository {
     }
 
     const client = await this.getReadyClient();
+    const failed: BroadcastResult["failed"] = [];
+    let sent = 0;
 
-    for (const chatId of chatIds) {
-      await client.sendMessage(`${chatId}${WHATSAPP_SUFFIX}`, message);
+    for (const [index, chatId] of chatIds.entries()) {
+      try {
+        await withRetries(
+          () => client.sendMessage(`${chatId}${WHATSAPP_SUFFIX}`, message),
+          RETRY_OPTIONS,
+        );
+        sent += 1;
+      } catch (error) {
+        console.error(
+          `Failed to send broadcast message to ${chatId}:`,
+          error instanceof Error ? error.message : String(error),
+        );
+        failed.push({ chatId, reason: "Message could not be sent" });
+      }
 
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (index < chatIds.length - 1 && delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
+
+    return { sent, failed };
   }
 }
