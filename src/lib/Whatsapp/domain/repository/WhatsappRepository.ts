@@ -13,10 +13,11 @@ export type BroadcastResult = {
 };
 
 export interface WhatsappRepository {
-  sendMessage(message: Message): Promise<void>;
-  replyMessage(reply: ReplyMessage): Promise<void>;
+  sendMessage(message: Message, instanceId?: string): Promise<void>;
+  replyMessage(reply: ReplyMessage, instanceId?: string): Promise<void>;
   broadcastMessage(
     broadcast: BroadcastMessage,
     delay: number,
+    instanceId?: string,
   ): Promise<BroadcastResult>;
 }

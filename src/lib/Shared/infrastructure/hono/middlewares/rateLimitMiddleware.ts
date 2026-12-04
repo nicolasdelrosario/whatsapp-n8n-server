@@ -8,33 +8,29 @@ type Window = {
   resetAt: number;
 };
 
-const windows = new Map<string, Window>();
+export const createRateLimitMiddleware = (): MiddlewareHandler => {
+  let window: Window = { count: 0, resetAt: 0 };
 
-export const rateLimitMiddleware: MiddlewareHandler = async (c, next) => {
-  const apiKey = c.req.header("x-api-key");
+  return async (c, next) => {
+    if (!c.get("authenticated")) {
+      await next();
+      return;
+    }
 
-  if (!apiKey) {
+    const now = Date.now();
+    if (window.resetAt <= now) {
+      window = { count: 0, resetAt: now + env.RATE_LIMIT_WINDOW_MS };
+    }
+
+    if (window.count >= env.RATE_LIMIT_MAX_REQUESTS) {
+      c.header("Retry-After", String(Math.ceil((window.resetAt - now) / 1000)));
+      return c.json(
+        { message: HttpStatusPhrases.TOO_MANY_REQUESTS },
+        HttpStatusCodes.TOO_MANY_REQUESTS,
+      );
+    }
+
+    window.count += 1;
     await next();
-    return;
-  }
-
-  const now = Date.now();
-  const current = windows.get(apiKey);
-  const window =
-    !current || current.resetAt <= now
-      ? { count: 0, resetAt: now + env.RATE_LIMIT_WINDOW_MS }
-      : current;
-
-  window.count += 1;
-  windows.set(apiKey, window);
-
-  if (window.count > env.RATE_LIMIT_MAX_REQUESTS) {
-    c.header("Retry-After", String(Math.ceil((window.resetAt - now) / 1000)));
-    return c.json(
-      { message: HttpStatusPhrases.TOO_MANY_REQUESTS },
-      HttpStatusCodes.TOO_MANY_REQUESTS,
-    );
-  }
-
-  await next();
+  };
 };

@@ -1,5 +1,23 @@
 const specUrl = "/api/v1/openapi.json";
 
+const jsonResponse = (description: string, schema: string) => ({
+  description,
+  content: {
+    "application/json": { schema: { $ref: `#/components/schemas/${schema}` } },
+  },
+});
+
+const protectedResponses = {
+  401: { $ref: "#/components/responses/Unauthorized" },
+  429: { $ref: "#/components/responses/RateLimited" },
+};
+
+const protectedPostResponses = {
+  ...protectedResponses,
+  409: { $ref: "#/components/responses/IdempotencyConflict" },
+  413: { $ref: "#/components/responses/BodyTooLarge" },
+};
+
 export const openApiDocument = {
   openapi: "3.1.0",
   info: {
@@ -83,25 +101,12 @@ export const openApiDocument = {
         summary: "Get the current WhatsApp QR state.",
         security: [{ apiKeyAuth: [] }],
         responses: {
-          200: {
-            description: "QR available or WhatsApp already connected.",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/QrCodeResponse" },
-              },
-            },
-          },
-          202: {
-            description: "Client is still initializing.",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/QrCodeResponse" },
-              },
-            },
-          },
-          401: {
-            description: "Missing or invalid API key.",
-          },
+          ...protectedResponses,
+          200: jsonResponse(
+            "QR available or WhatsApp already connected.",
+            "QrCodeResponse",
+          ),
+          202: jsonResponse("QR unavailable yet.", "QrCodeResponse"),
         },
       },
     },
@@ -111,6 +116,7 @@ export const openApiDocument = {
         summary: "Get the current WhatsApp connection status.",
         security: [{ apiKeyAuth: [] }],
         responses: {
+          ...protectedResponses,
           200: {
             description: "Current WhatsApp connection status.",
             content: {
@@ -121,9 +127,6 @@ export const openApiDocument = {
               },
             },
           },
-          401: {
-            description: "Missing or invalid API key.",
-          },
         },
       },
     },
@@ -132,14 +135,7 @@ export const openApiDocument = {
         tags: ["WhatsApp"],
         summary: "Send a message to a WhatsApp chat.",
         security: [{ apiKeyAuth: [] }],
-        parameters: [
-          {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            schema: { type: "string", maxLength: 128 },
-          },
-        ],
+        parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
         requestBody: {
           required: true,
           content: {
@@ -158,6 +154,7 @@ export const openApiDocument = {
           },
         },
         responses: {
+          ...protectedPostResponses,
           200: {
             description: "Message sent successfully.",
             content: {
@@ -167,9 +164,9 @@ export const openApiDocument = {
             },
           },
           400: { description: "Invalid request data." },
-          401: { description: "Missing or invalid API key." },
           404: { description: "Recipient not found." },
           500: { description: "Unexpected server error." },
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
         },
       },
     },
@@ -178,14 +175,7 @@ export const openApiDocument = {
         tags: ["WhatsApp"],
         summary: "Reply to an existing WhatsApp message.",
         security: [{ apiKeyAuth: [] }],
-        parameters: [
-          {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            schema: { type: "string", maxLength: 128 },
-          },
-        ],
+        parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
         requestBody: {
           required: true,
           content: {
@@ -205,6 +195,7 @@ export const openApiDocument = {
           },
         },
         responses: {
+          ...protectedPostResponses,
           200: {
             description: "Reply sent successfully.",
             content: {
@@ -214,9 +205,9 @@ export const openApiDocument = {
             },
           },
           400: { description: "Invalid request data." },
-          401: { description: "Missing or invalid API key." },
           404: { description: "Target message not found." },
           500: { description: "Unexpected server error." },
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
         },
       },
     },
@@ -225,14 +216,7 @@ export const openApiDocument = {
         tags: ["WhatsApp"],
         summary: "Send the same message to multiple chats.",
         security: [{ apiKeyAuth: [] }],
-        parameters: [
-          {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            schema: { type: "string", maxLength: 128 },
-          },
-        ],
+        parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
         requestBody: {
           required: true,
           content: {
@@ -251,6 +235,7 @@ export const openApiDocument = {
           },
         },
         responses: {
+          ...protectedPostResponses,
           202: {
             description: "Broadcast queued successfully.",
             content: {
@@ -262,7 +247,6 @@ export const openApiDocument = {
             },
           },
           400: { description: "Invalid request data." },
-          401: { description: "Missing or invalid API key." },
           500: { description: "Unexpected server error." },
         },
       },
@@ -281,6 +265,7 @@ export const openApiDocument = {
           },
         ],
         responses: {
+          ...protectedResponses,
           200: {
             description: "Current broadcast job state.",
             content: {
@@ -291,8 +276,292 @@ export const openApiDocument = {
               },
             },
           },
-          401: { description: "Missing or invalid API key." },
           404: { description: "Broadcast job not found." },
+        },
+      },
+    },
+    "/instances": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "List registered WhatsApp instances.",
+        security: [{ apiKeyAuth: [] }],
+        responses: {
+          ...protectedResponses,
+          200: jsonResponse(
+            "Registered instance IDs, including default.",
+            "InstancesResponse",
+          ),
+        },
+      },
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Register a WhatsApp instance.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/InstanceRequest" },
+            },
+          },
+        },
+        responses: {
+          ...protectedPostResponses,
+          201: jsonResponse("Instance registered.", "InstanceResponse"),
+          400: jsonResponse(
+            "Invalid instance ID or request body.",
+            "ErrorResponse",
+          ),
+        },
+      },
+    },
+    "/instances/{instanceId}/status": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "Get an instance connection status.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [{ $ref: "#/components/parameters/InstanceId" }],
+        responses: {
+          ...protectedResponses,
+          200: jsonResponse(
+            "Current instance status.",
+            "WhatsappStatusResponse",
+          ),
+          400: jsonResponse("Invalid instance ID.", "ErrorResponse"),
+        },
+      },
+    },
+    "/instances/{instanceId}/qr": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "Get an instance QR state.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [{ $ref: "#/components/parameters/InstanceId" }],
+        responses: {
+          ...protectedResponses,
+          200: jsonResponse(
+            "QR available or WhatsApp already connected.",
+            "QrCodeResponse",
+          ),
+          202: jsonResponse("QR unavailable yet.", "QrCodeResponse"),
+          400: jsonResponse("Invalid instance ID.", "ErrorResponse"),
+        },
+      },
+    },
+    "/instances/{instanceId}/connect": {
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Connect an instance.",
+        description:
+          "Starts a connection in the background. Poll the instance status and QR endpoints for progress.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ],
+        responses: {
+          ...protectedPostResponses,
+          202: jsonResponse("Connection request accepted.", "InstanceResponse"),
+          400: jsonResponse(
+            "Invalid instance ID or idempotency key.",
+            "ErrorResponse",
+          ),
+        },
+      },
+    },
+    "/instances/{instanceId}/disconnect": {
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Disconnect an instance.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ],
+        responses: {
+          ...protectedPostResponses,
+          200: jsonResponse(
+            "Instance disconnected.",
+            "InstanceDisconnectedResponse",
+          ),
+          400: jsonResponse(
+            "Invalid instance ID or idempotency key.",
+            "ErrorResponse",
+          ),
+        },
+      },
+    },
+    "/instances/{instanceId}": {
+      delete: {
+        tags: ["WhatsApp"],
+        summary: "Remove an instance and disconnect its client.",
+        description:
+          "Session data and queued PostgreSQL broadcasts are retained. The default instance remains available to reconnect.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [{ $ref: "#/components/parameters/InstanceId" }],
+        responses: {
+          ...protectedResponses,
+          200: jsonResponse("Instance deleted.", "InstanceDeletedResponse"),
+          400: jsonResponse("Invalid instance ID.", "ErrorResponse"),
+          404: jsonResponse("Instance not found.", "ErrorResponse"),
+        },
+      },
+    },
+    "/instances/{instanceId}/send-message": {
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Send a message from an instance.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ],
+        requestBody: { $ref: "#/components/requestBodies/SendMessage" },
+        responses: {
+          ...protectedPostResponses,
+          200: jsonResponse("Message sent.", "SendMessageResponse"),
+          400: jsonResponse("Invalid request.", "ErrorResponse"),
+          404: jsonResponse("Recipient not found.", "ErrorResponse"),
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
+        },
+      },
+    },
+    "/instances/{instanceId}/reply-message": {
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Reply from an instance.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ],
+        requestBody: { $ref: "#/components/requestBodies/ReplyMessage" },
+        responses: {
+          ...protectedPostResponses,
+          200: jsonResponse("Reply sent.", "ReplyMessageResponse"),
+          400: jsonResponse("Invalid request.", "ErrorResponse"),
+          404: jsonResponse("Target message not found.", "ErrorResponse"),
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
+        },
+      },
+    },
+    "/instances/{instanceId}/broadcast-message": {
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Broadcast from an instance.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ],
+        requestBody: { $ref: "#/components/requestBodies/BroadcastMessage" },
+        responses: {
+          ...protectedPostResponses,
+          202: jsonResponse(
+            "Broadcast queued. Poll the broadcast status using jobId.",
+            "BroadcastQueuedResponse",
+          ),
+          400: jsonResponse("Invalid request.", "ErrorResponse"),
+        },
+      },
+    },
+    "/instances/{instanceId}/messages": {
+      post: {
+        tags: ["WhatsApp"],
+        summary: "Send text or rich media from an instance.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          { $ref: "#/components/parameters/IdempotencyKey" },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/MediaMessageRequest" },
+            },
+          },
+        },
+        responses: {
+          ...protectedPostResponses,
+          200: jsonResponse("Message sent.", "MediaMessageResponse"),
+          400: jsonResponse(
+            "Invalid request or media could not be downloaded.",
+            "ErrorResponse",
+          ),
+          404: jsonResponse(
+            "The message to reply to was not found in the chat.",
+            "ErrorResponse",
+          ),
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
+        },
+      },
+    },
+    "/instances/{instanceId}/chats": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "List chats.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [{ $ref: "#/components/parameters/InstanceId" }],
+        responses: {
+          ...protectedResponses,
+          200: jsonResponse("Up to 100 chats.", "ChatsResponse"),
+          400: jsonResponse("Invalid instance ID.", "ErrorResponse"),
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
+        },
+      },
+    },
+    "/instances/{instanceId}/chats/{chatId}/messages": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "List recent chat messages.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          {
+            name: "chatId",
+            in: "path",
+            required: true,
+            schema: { type: "string", pattern: "^[A-Za-z0-9:_.@-]+$" },
+          },
+          {
+            name: "limit",
+            in: "query",
+            schema: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+          },
+        ],
+        responses: {
+          ...protectedResponses,
+          200: jsonResponse("Recent chat messages.", "ChatMessagesResponse"),
+          400: jsonResponse("Invalid instance or chat ID.", "ErrorResponse"),
+          503: { $ref: "#/components/responses/WhatsAppNotReady" },
+        },
+      },
+    },
+    "/instances/{instanceId}/media/{mediaId}": {
+      get: {
+        tags: ["WhatsApp"],
+        summary: "Download received local media.",
+        security: [{ apiKeyAuth: [] }],
+        parameters: [
+          { $ref: "#/components/parameters/InstanceId" },
+          {
+            name: "mediaId",
+            in: "path",
+            required: true,
+            schema: { type: "string", format: "uuid" },
+          },
+        ],
+        responses: {
+          ...protectedResponses,
+          200: {
+            description: "Media file.",
+            content: { "application/octet-stream": {} },
+            headers: { "Content-Disposition": { schema: { type: "string" } } },
+          },
+          400: jsonResponse("Invalid instance ID.", "ErrorResponse"),
+          404: jsonResponse("Media not found.", "ErrorResponse"),
         },
       },
     },
@@ -305,7 +574,89 @@ export const openApiDocument = {
         name: "x-api-key",
       },
     },
+    parameters: {
+      IdempotencyKey: {
+        name: "Idempotency-Key",
+        in: "header",
+        required: false,
+        schema: { type: "string", maxLength: 128 },
+      },
+      InstanceId: {
+        name: "instanceId",
+        in: "path",
+        required: true,
+        schema: { $ref: "#/components/schemas/InstanceId" },
+      },
+    },
+    responses: {
+      Unauthorized: jsonResponse(
+        "Missing or invalid API key.",
+        "ErrorResponse",
+      ),
+      RateLimited: {
+        ...jsonResponse("Rate limit exceeded.", "ErrorResponse"),
+        headers: {
+          "Retry-After": {
+            description: "Seconds until the rate limit resets.",
+            required: true,
+            schema: { type: "integer", minimum: 1 },
+          },
+        },
+      },
+      BodyTooLarge: jsonResponse(
+        "Request body exceeds 256 KiB.",
+        "ErrorResponse",
+      ),
+      IdempotencyConflict: jsonResponse(
+        "The key was used for a different request, or the original request is pending or has an unknown outcome.",
+        "ErrorResponse",
+      ),
+      WhatsAppNotReady: {
+        ...jsonResponse(
+          "WhatsApp is offline. Retry once the instance is ready. Reuse the idempotency key if one was provided.",
+          "ErrorResponse",
+        ),
+        headers: {
+          "Retry-After": {
+            description: "Seconds to wait before retrying.",
+            required: true,
+            schema: { type: "integer", example: 5 },
+          },
+        },
+      },
+    },
+    requestBodies: {
+      SendMessage: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/SendMessageRequest" },
+          },
+        },
+      },
+      ReplyMessage: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/ReplyMessageRequest" },
+          },
+        },
+      },
+      BroadcastMessage: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/BroadcastMessageRequest" },
+          },
+        },
+      },
+    },
     schemas: {
+      ErrorResponse: {
+        type: "object",
+        required: ["message"],
+        properties: { message: { type: "string" } },
+      },
       HealthResponse: {
         type: "object",
         required: ["status", "service", "timestamp"],
@@ -320,36 +671,26 @@ export const openApiDocument = {
         required: ["message", "status"],
         properties: {
           message: { type: "string" },
-          status: {
+          status: { $ref: "#/components/schemas/ConnectionStatus" },
+          qrCode: {
             type: "string",
-            enum: [
-              "initializing",
-              "qr",
-              "authenticating",
-              "ready",
-              "disconnected",
-            ],
+            description:
+              "QR payload. Present only while available and expires after one minute.",
           },
-          qrCode: { type: "string" },
         },
       },
       WhatsappStatusResponse: {
         type: "object",
         required: ["status", "service", "timestamp"],
         properties: {
-          status: {
-            type: "string",
-            enum: [
-              "initializing",
-              "qr",
-              "authenticating",
-              "ready",
-              "disconnected",
-            ],
-          },
-          service: { type: "string", example: "whatsapp" },
+          status: { $ref: "#/components/schemas/ConnectionStatus" },
+          service: { type: "string", const: "whatsapp" },
           timestamp: { type: "string", format: "date-time" },
         },
+      },
+      ConnectionStatus: {
+        type: "string",
+        enum: ["initializing", "qr", "authenticating", "ready", "disconnected"],
       },
       SendMessageRequest: {
         type: "object",
@@ -372,6 +713,58 @@ export const openApiDocument = {
               chatId: { type: "string" },
               message: { type: "string" },
             },
+          },
+        },
+      },
+      MediaMessageRequest: {
+        type: "object",
+        required: ["type", "chatId"],
+        oneOf: [
+          {
+            properties: { type: { const: "text" }, body: { minLength: 1 } },
+            required: ["body"],
+          },
+          {
+            properties: { type: { not: { const: "text" } } },
+            required: ["mediaUrl"],
+          },
+        ],
+        properties: {
+          type: {
+            type: "string",
+            enum: ["text", "image", "audio", "video", "document"],
+          },
+          chatId: {
+            type: "string",
+            minLength: 1,
+            maxLength: 100,
+            pattern: "^[A-Za-z0-9:_.@-]+$",
+            description: "An international phone number or a WhatsApp chat ID.",
+          },
+          body: {
+            type: "string",
+            description: "Text body, or fallback media caption.",
+          },
+          caption: { type: "string" },
+          mediaUrl: {
+            type: "string",
+            format: "uri",
+            description: "Direct public HTTP(S) URL that resolves to IPv4.",
+          },
+          filename: { type: "string", maxLength: 255 },
+          replyToMessageId: { type: "string", minLength: 1 },
+        },
+      },
+      MediaMessageResponse: {
+        type: "object",
+        required: ["status", "message", "providerMessageId"],
+        properties: {
+          status: { type: "string", const: "OK" },
+          message: { type: "string", example: "Message sent successfully" },
+          providerMessageId: {
+            type: "string",
+            description:
+              "WhatsApp message ID for correlating acknowledgement events.",
           },
         },
       },
@@ -412,6 +805,105 @@ export const openApiDocument = {
             items: { type: "string", example: "51123456789" },
           },
           message: { type: "string", minLength: 1 },
+        },
+      },
+      InstanceId: {
+        type: "string",
+        pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        example: "sales",
+      },
+      InstanceRequest: {
+        type: "object",
+        required: ["instanceId"],
+        properties: {
+          instanceId: { $ref: "#/components/schemas/InstanceId" },
+        },
+      },
+      InstancesResponse: {
+        type: "object",
+        required: ["instances"],
+        properties: {
+          instances: {
+            type: "array",
+            items: { $ref: "#/components/schemas/InstanceId" },
+            example: ["default", "sales"],
+          },
+        },
+      },
+      InstanceResponse: {
+        type: "object",
+        required: ["instanceId", "status"],
+        properties: {
+          instanceId: { $ref: "#/components/schemas/InstanceId" },
+          status: { $ref: "#/components/schemas/ConnectionStatus" },
+        },
+      },
+      InstanceDisconnectedResponse: {
+        type: "object",
+        required: ["instanceId", "status"],
+        properties: {
+          instanceId: { $ref: "#/components/schemas/InstanceId" },
+          status: { type: "string", const: "disconnected" },
+        },
+      },
+      InstanceDeletedResponse: {
+        type: "object",
+        required: ["instanceId", "status"],
+        properties: {
+          instanceId: { $ref: "#/components/schemas/InstanceId" },
+          status: { type: "string", const: "deleted" },
+        },
+      },
+      ChatsResponse: {
+        type: "array",
+        maxItems: 100,
+        items: {
+          type: "object",
+          required: ["id", "unreadCount", "timestamp"],
+          properties: {
+            id: { type: "string", example: "51123456789@c.us" },
+            name: { type: "string" },
+            unreadCount: { type: "integer" },
+            timestamp: {
+              type: "integer",
+              description: "Last activity as Unix seconds.",
+            },
+          },
+        },
+      },
+      ChatMessagesResponse: {
+        type: "array",
+        maxItems: 100,
+        items: {
+          type: "object",
+          required: [
+            "providerMessageId",
+            "messageId",
+            "from",
+            "to",
+            "body",
+            "type",
+            "timestamp",
+          ],
+          properties: {
+            providerMessageId: { type: "string" },
+            messageId: {
+              type: "string",
+              description: "Alias for providerMessageId.",
+            },
+            from: { type: "string" },
+            to: { type: "string" },
+            body: { type: "string" },
+            type: {
+              type: "string",
+              description: "Original WhatsApp Web message type.",
+              example: "chat",
+            },
+            timestamp: {
+              type: "integer",
+              description: "Message creation time as Unix seconds.",
+            },
+          },
         },
       },
       BroadcastQueuedResponse: {

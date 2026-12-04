@@ -27,6 +27,7 @@ type Closable = {
 
 type PostgresSessionStoreOptions = {
   pool?: Queryable & Partial<Closable>;
+  archiveDirectory?: string;
 };
 
 type SessionArchiveRow = {
@@ -35,22 +36,38 @@ type SessionArchiveRow = {
 
 export class PostgresSessionStore implements Store {
   private readonly pool: Queryable & Partial<Closable>;
-  private readonly ready: Promise<void>;
+  private readonly archiveDirectory: string;
+  private initialization?: Promise<void>;
 
   constructor(
     connectionString: string,
     options: PostgresSessionStoreOptions = {},
   ) {
-    this.pool =
-      options.pool ??
-      new Pool({
+    this.archiveDirectory = options.archiveDirectory ?? ".";
+    if (options.pool) this.pool = options.pool;
+    else {
+      const pool = new Pool({
         connectionString,
         max: 5,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 10_000,
       });
+      pool.on("error", (error) =>
+        console.error("PostgreSQL session pool:", error),
+      );
+      this.pool = pool;
+    }
+  }
 
-    this.ready = this.pool.query(CREATE_TABLE_SQL).then(() => undefined);
+  private get ready(): Promise<void> {
+    this.initialization ??= this.pool.query(CREATE_TABLE_SQL).then(
+      () => undefined,
+      (error) => {
+        this.initialization = undefined;
+        throw error;
+      },
+    );
+    return this.initialization;
   }
 
   async sessionExists({ session }: { session: string }): Promise<boolean> {
@@ -68,7 +85,11 @@ export class PostgresSessionStore implements Store {
     await this.ready;
 
     const sessionId = this.normalizeSessionId(session);
-    const archive = await fs.readFile(`${session}.zip`);
+    const archivePath =
+      session === sessionId
+        ? path.join(this.archiveDirectory, `${session}.zip`)
+        : `${session}.zip`;
+    const archive = await fs.readFile(archivePath);
 
     await this.pool.query(
       `INSERT INTO ${TABLE_NAME} (session_id, session_archive, updated_at)

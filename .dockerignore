@@ -5,3 +5,7 @@ node_modules
 README.md
 PLANNING.md
 DEPLOYMENT.md
+
+.wwebjs_auth
+.wwebjs_cache
+data/

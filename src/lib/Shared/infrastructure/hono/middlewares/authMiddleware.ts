@@ -6,7 +6,6 @@ import { env } from "@/lib/Shared/infrastructure/config/env";
 
 const PUBLIC_PATHS = [
   "/api/v1",
-  "/api/v1/",
   "/api/v1/health",
   "/api/v1/health/live",
   "/api/v1/health/ready",
@@ -29,8 +28,8 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
   const requestPath = c.req.path.replace(/\/$/, "");
 
   if (
-    PUBLIC_PATHS.includes(requestPath) ||
-    requestPath.startsWith("/api/v1/docs/")
+    (c.req.method === "GET" || c.req.method === "HEAD") &&
+    PUBLIC_PATHS.includes(requestPath)
   ) {
     await next();
     return;
@@ -45,5 +44,6 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
     );
   }
 
+  c.set("authenticated", true);
   await next();
 };

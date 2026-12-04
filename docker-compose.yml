@@ -3,21 +3,22 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: whatsapp-n8n-server
     environment:
       PORT: 3000
       NODE_ENV: production
       API_KEY: ${API_KEY:-}
-      BROADCAST_DELAY_MS: 1500
-      RATE_LIMIT_MAX_REQUESTS: 60
-      RATE_LIMIT_WINDOW_MS: 60000
+      BROADCAST_DELAY_MS: ${BROADCAST_DELAY_MS:-1500}
+      RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-60}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
       POSTGRES_URL: ${POSTGRES_URL:-}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
+      MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-26214400}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     ports:
       - "${HOST_PORT:-3000}:3000"
     volumes:
       - whatsapp-session:/app/.wwebjs_auth
+      - whatsapp-media:/app/data/media
     healthcheck:
       test:
         [
@@ -33,4 +34,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  whatsapp-media:
   whatsapp-session:

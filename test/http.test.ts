@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Hono } from "hono";
 import { createApp } from "../src/lib/Shared/infrastructure/hono/createApp";
+import { createIdempotencyMiddleware } from "../src/lib/Shared/infrastructure/hono/middlewares/idempotencyMiddleware";
 import { registerRoutes } from "../src/lib/Shared/infrastructure/routes/registerRoutes";
 
 function createTestApp() {
@@ -82,6 +84,94 @@ test("responses include a correlation ID and metrics count requests", async () =
   assert.match(await metrics.text(), /http_requests_total\{method="GET",status="200"\}/);
 });
 
+test("OpenAPI declares the path parameters for chat and media routes", async () => {
+  const response = await createTestApp().request("/api/v1/openapi.json");
+  assert.equal(response.status, 200);
+  const spec = await response.json();
+  for (const [path, parameter] of [
+    ["/instances/{instanceId}/chats", null],
+    ["/instances/{instanceId}/chats/{chatId}/messages", "chatId"],
+    ["/instances/{instanceId}/media/{mediaId}", "mediaId"],
+  ] as const) {
+    const parameters = spec.paths[path].get.parameters;
+    assert.ok(
+      parameters.some(
+        (entry: { $ref?: string }) =>
+          entry.$ref === "#/components/parameters/InstanceId",
+      ),
+    );
+    if (parameter) {
+      const local = parameters.find(
+        (entry: { name?: string }) => entry.name === parameter,
+      );
+      assert.equal(local?.in, "path");
+      assert.equal(local?.required, true);
+    }
+  }
+});
+
+test("OpenAPI describes instance, message and retry response contracts", async () => {
+  const app = createTestApp();
+  const spec = await (await app.request("/api/v1/openapi.json")).json();
+  const resolve = (ref: string) =>
+    ref.slice(2).split("/").reduce((value, key) => value[key], spec);
+  const response = (path: string, method: string, status: number) => {
+    const definition = spec.paths[path][method].responses[status];
+    assert.ok(definition, `${method.toUpperCase()} ${path} ${status}`);
+    return definition.$ref ? resolve(definition.$ref) : definition;
+  };
+  const schema = (path: string, method: string, status: number) =>
+    resolve(
+      response(path, method, status).content["application/json"].schema.$ref,
+    );
+
+  for (const [path, method, status, key] of [
+    ["/instances", "get", 200, "instances"],
+    ["/instances", "post", 201, "instanceId"],
+    ["/instances/{instanceId}/status", "get", 200, "timestamp"],
+    ["/instances/{instanceId}/qr", "get", 202, "message"],
+    ["/instances/{instanceId}/connect", "post", 202, "instanceId"],
+    ["/instances/{instanceId}/disconnect", "post", 200, "status"],
+    ["/instances/{instanceId}", "delete", 200, "status"],
+    ["/instances/{instanceId}/messages", "post", 200, "providerMessageId"],
+    ["/instances/{instanceId}/broadcast-message", "post", 202, "jobId"],
+  ] as const) {
+    const body = schema(path, method, status);
+    assert.ok(
+      body.required.includes(key),
+      `${method.toUpperCase()} ${path} ${key}`,
+    );
+    assert.ok(body.properties[key]);
+  }
+
+  const qrPath = "/instances/{instanceId}/qr";
+  assert.equal(schema(qrPath, "get", 200).properties.qrCode.type, "string");
+  assert.equal(schema(qrPath, "get", 202).required.includes("qrCode"), false);
+  const chats = schema("/instances/{instanceId}/chats", "get", 200);
+  assert.equal(chats.maxItems, 100);
+  assert.equal(chats.items.properties.unreadCount.type, "integer");
+  const history = schema(
+    "/instances/{instanceId}/chats/{chatId}/messages",
+    "get",
+    200,
+  );
+  assert.ok(history.items.required.includes("providerMessageId"));
+  assert.equal(history.items.properties.timestamp.type, "integer");
+
+  const richSend = "/instances/{instanceId}/messages";
+  for (const status of [401, 404, 409, 413, 429, 503]) {
+    assert.equal(
+      schema(richSend, "post", status).properties.message.type,
+      "string",
+    );
+  }
+  for (const status of [429, 503]) {
+    const retry = response(richSend, "post", status).headers["Retry-After"];
+    assert.equal(retry.required, true);
+    assert.equal(retry.schema.type, "integer");
+  }
+});
+
 test("idempotency replays the first response without running the handler again", async () => {
   const app = createTestApp();
   let calls = 0;
@@ -97,14 +187,20 @@ test("idempotency replays the first response without running the handler again",
       "content-type": "application/json",
       "x-api-key": "test",
       "idempotency-key": "replay-key",
+      "x-request-id": "first-request",
     },
     body: '{"value":1}',
   };
   const first = await app.request("/api/v1/idempotent", init);
-  const second = await app.request("/api/v1/idempotent", init);
+  const second = await app.request("/api/v1/idempotent", {
+    ...init,
+    headers: { ...init.headers, "x-request-id": "replayed-request" },
+  });
 
   assert.equal(first.status, 200);
   assert.equal(second.status, 200);
+  assert.equal(first.headers.get("x-request-id"), "first-request");
+  assert.equal(second.headers.get("x-request-id"), "replayed-request");
   assert.deepEqual(await second.json(), { calls: 1, body: '{"value":1}' });
   assert.equal(calls, 1);
 });
@@ -128,6 +224,66 @@ test("idempotency rejects reusing a key for a different request", async () => {
   assert.equal(second.status, 409);
 });
 
+test("a durable idempotency save failure does not fail or repeat a successful request", async () => {
+  const app = new Hono();
+  let sends = 0;
+  app.use("*", createIdempotencyMiddleware(() => ({
+    getIdempotency: async () => undefined,
+    reserveIdempotency: async () => true,
+    releaseIdempotency: async () => {},
+    saveIdempotency: async () => {
+      throw new Error("database unavailable");
+    },
+  })));
+  app.post("/send", (c) => {
+    sends += 1;
+    return c.json({ providerMessageId: "provider-message-1" });
+  });
+
+  const init = {
+    method: "POST",
+    headers: { "idempotency-key": "durable-save-failure" },
+    body: "{}",
+  };
+  const first = await app.request("/send", init);
+  const replay = await app.request("/send", init);
+
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), {
+    providerMessageId: "provider-message-1",
+  });
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), {
+    providerMessageId: "provider-message-1",
+  });
+  assert.equal(sends, 1);
+});
+
+test("an ambiguous failure does not repeat an in-memory idempotent send", async () => {
+  const app = createTestApp();
+  let attempts = 0;
+  app.post("/ambiguous-send", (c) => {
+    attempts++;
+    return c.json({ message: "upstream failure" }, 500);
+  });
+  const send = () => app.request("/api/v1/ambiguous-send", {
+    method: "POST", headers: { "x-api-key": "test", "idempotency-key": "uncertain" },
+  });
+  assert.equal((await send()).status, 500);
+  assert.equal((await send()).status, 409);
+  assert.equal(attempts, 1);
+});
+
+test("oversized bodies are rejected before idempotency or JSON parsing", async () => {
+  const app = createTestApp();
+  const response = await app.request("/api/v1/send-message", {
+    method: "POST",
+    headers: { "x-api-key": "test", "idempotency-key": "oversized" },
+    body: "a".repeat(256 * 1024 + 1),
+  });
+  assert.equal(response.status, 413);
+});
+
 test("broadcast job status returns 404 for an unknown job", async () => {
   const app = createTestApp();
 
@@ -148,12 +304,22 @@ test("protected routes enforce the per-key rate limit", async () => {
 
   let response: Response | undefined;
 
+  const publicHealth = () =>
+    app.request("/api/v1/health/live", { headers: { "x-api-key": "test" } });
+  assert.equal((await publicHealth()).status, 200);
+  assert.equal(
+    (await app.request("/api/v1/health/live", { method: "POST" })).status,
+    401,
+  );
+
   for (let request = 0; request <= 60; request += 1) {
     response = await app.request("/api/v1/rate-limited", {
       headers: { "x-api-key": "test" },
     });
+    assert.equal(response.status, request < 60 ? 200 : 429);
   }
 
   assert.equal(response?.status, 429);
   assert.equal(response?.headers.get("Retry-After") !== null, true);
+  assert.equal((await publicHealth()).status, 200);
 });

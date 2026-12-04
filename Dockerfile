@@ -18,9 +18,10 @@ RUN apt-get update \
     fonts-liberation \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=install /app/node_modules ./node_modules
-COPY . .
-RUN mkdir -p .wwebjs_auth \
-  && chown -R node:node /app
+COPY package.json tsconfig.json LICENSE ./
+COPY src ./src
+RUN install -d -o node -g node .wwebjs_auth .wwebjs_cache data/media \
+  && chown node:node /app
 USER node
 EXPOSE 3000
-CMD ["dumb-init", "npm", "run", "start"]
+CMD ["dumb-init", "node", "--import", "tsx", "src/index.ts"]

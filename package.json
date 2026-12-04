@@ -1,5 +1,6 @@
 {
   "name": "whatsapp-n8n-server",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -7,19 +8,20 @@
     "format": "biome format --write src",
     "lint": "biome lint --write src",
     "check": "biome check src",
-    "test": "NODE_ENV=test API_KEY=test node --import tsx --test test/domain.test.ts test/use-cases.test.ts test/controllers.test.ts test/postgres-session-store.test.ts test/http.test.ts test/retry.test.ts test/broadcast-queue.test.ts test/webhook.test.ts",
+    "test": "NODE_ENV=test API_KEY=test node --import tsx --test test/*.test.ts",
     "verify": "npm test && npm run check && tsc --noEmit",
     "smoke:docker": "sh scripts/smoke-docker.sh"
   },
   "dependencies": {
-    "@hono/node-server": "^2.0.4",
+    "@hono/node-server": "^2.1.11",
     "dotenv": "^17.4.2",
     "dotenv-expand": "^13.0.0",
-    "hono": "^4.12.25",
+    "hono": "^4.13.23",
     "pg": "^8.22.0",
     "qrcode-terminal": "^0.12.0",
-    "whatsapp-web.js": "^1.34.7",
-    "zod": "^4.4.3"
+    "unzipper": "0.12.3",
+    "whatsapp-web.js": "^1.34.8",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.0",
@@ -30,7 +32,7 @@
     "typescript": "^6.0.3"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "description": "REST API for automating WhatsApp messaging with n8n, Hono, OpenAPI and Scalar.",
   "keywords": [

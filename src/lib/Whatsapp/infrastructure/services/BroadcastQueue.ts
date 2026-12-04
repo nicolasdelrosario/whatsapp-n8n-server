@@ -57,7 +57,12 @@ export class BroadcastQueue {
       try {
         const result = await task();
         job.result = result;
-        job.status = result.failed.length > 0 ? "partial" : "completed";
+        job.status =
+          result.sent === 0
+            ? "failed"
+            : result.failed.length > 0
+              ? "partial"
+              : "completed";
       } catch (error) {
         job.status = "failed";
         job.error = "Broadcast could not be processed";
@@ -77,7 +82,8 @@ export class BroadcastQueue {
     const expiresAt = Date.now() - JOB_TTL_MS;
 
     for (const [id, job] of this.jobs) {
-      if (new Date(job.createdAt).getTime() <= expiresAt) this.jobs.delete(id);
+      if (job.completedAt && Date.parse(job.completedAt) <= expiresAt)
+        this.jobs.delete(id);
     }
   }
 }

@@ -6,7 +6,12 @@ import { MessageContent } from "@/lib/Whatsapp/domain/value-objects/MessageConte
 export class BroadcastMessageUseCase {
   constructor(private readonly repository: WhatsappRepository) {}
 
-  async run(chatIds: string[], message: string, delay: number) {
+  async run(
+    chatIds: string[],
+    message: string,
+    delay: number,
+    instanceId?: string,
+  ) {
     const chatIdObjects = [
       ...new Map(
         chatIds.map((id) => {
@@ -21,6 +26,10 @@ export class BroadcastMessageUseCase {
       new MessageContent(message),
     );
 
-    return this.repository.broadcastMessage(broadcastMessage, delay);
+    return this.repository.broadcastMessage(
+      broadcastMessage,
+      delay,
+      instanceId,
+    );
   }
 }

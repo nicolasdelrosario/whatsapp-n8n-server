@@ -13,7 +13,7 @@ export class WhatsappStatusController implements Controller {
   ): Promise<Response & TypedResponse<ControllerResponse, StatusCode, "json">> {
     return c.json(
       {
-        status: getConnectionStatus(),
+        status: getConnectionStatus(c.req.param?.("instanceId")),
         service: "whatsapp",
         timestamp: new Date().toISOString(),
       },

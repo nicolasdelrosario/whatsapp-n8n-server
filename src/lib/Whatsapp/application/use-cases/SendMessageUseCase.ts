@@ -6,12 +6,12 @@ import { MessageContent } from "@/lib/Whatsapp/domain/value-objects/MessageConte
 export class SendMessageUseCase {
   constructor(private readonly repository: WhatsappRepository) {}
 
-  async run(number: string, content: string) {
+  async run(number: string, content: string, instanceId?: string) {
     const message = new Message(
       new ChatId(number),
       new MessageContent(content),
     );
 
-    await this.repository.sendMessage(message);
+    await this.repository.sendMessage(message, instanceId);
   }
 }

@@ -22,9 +22,3 @@ export async function withRetries<T>(
     }
   }
 }
-
-export const isRetryableWhatsappError = (error: unknown): boolean =>
-  error instanceof Error &&
-  /timeout|network|econnreset|econnrefused|disconnected|protocol/i.test(
-    error.message,
-  );

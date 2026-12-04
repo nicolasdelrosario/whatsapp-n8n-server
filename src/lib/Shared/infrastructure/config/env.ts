@@ -33,9 +33,15 @@ const ZodEnvSchema = z
     ),
     WEBHOOK_URL: z.preprocess(
       (value) => (value === "" ? undefined : value),
-      z.string().url().optional(),
+      z.url({ protocol: /^https?$/ }).optional(),
     ),
     WEBHOOK_SECRET: optionalString,
+    MEDIA_DIR: z.string().default("./data/media"),
+    MEDIA_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(25 * 1024 * 1024),
   })
   .refine((value) => !value.WEBHOOK_URL || value.WEBHOOK_SECRET, {
     message: "WEBHOOK_SECRET is required when WEBHOOK_URL is set",

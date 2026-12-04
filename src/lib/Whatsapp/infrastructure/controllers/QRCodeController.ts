@@ -12,7 +12,8 @@ export class QRCodeController implements Controller {
     c: Context,
   ): Promise<Response & TypedResponse<ControllerResponse, StatusCode, "json">> {
     try {
-      const status = getConnectionStatus();
+      const instanceId = c.req.param?.("instanceId");
+      const status = getConnectionStatus(instanceId);
 
       if (status === "ready")
         return c.json(
@@ -23,7 +24,7 @@ export class QRCodeController implements Controller {
           HttpStatusCodes.OK,
         );
 
-      const qrCode = getQrCode();
+      const qrCode = getQrCode(instanceId);
 
       if (!qrCode)
         return c.json(

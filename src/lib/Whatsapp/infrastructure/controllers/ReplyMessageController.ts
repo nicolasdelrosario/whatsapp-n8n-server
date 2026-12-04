@@ -12,6 +12,7 @@ import { InvalidMessageDataError } from "@/lib/Whatsapp/domain/exceptions/Invali
 import { InvalidPhoneNumberError } from "@/lib/Whatsapp/domain/exceptions/InvalidPhoneNumberError";
 import { RecipientNotFoundError } from "@/lib/Whatsapp/domain/exceptions/RecipientNotFoundError";
 import { replyMessageSchema } from "@/lib/Whatsapp/infrastructure/schemas/whatsappSchemas";
+import { validateInstanceId } from "@/lib/Whatsapp/infrastructure/WhatsappClient";
 
 export class ReplyMessageController implements Controller {
   async run(
@@ -20,11 +21,14 @@ export class ReplyMessageController implements Controller {
     try {
       const services = c.get("services") as ServicesContainer;
       const payload = replyMessageSchema.parse(await c.req.json());
+      const instanceId = c.req.param?.("instanceId");
+      if (instanceId) validateInstanceId(instanceId);
 
       await services.whatsapp.replyMessage.run(
         payload.chatId,
         payload.messageId,
         payload.message,
+        instanceId,
       );
 
       return c.json(
