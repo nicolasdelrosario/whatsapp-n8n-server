@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-04T01:35:16.350Z",
+        "reason": "Codex: the committed Scalar documentation shell already declares Inter in its system fallback stack, with no Inter font asset loaded by the shell. Preserve the existing typography."
+      }
+    ]
+  }
+}
