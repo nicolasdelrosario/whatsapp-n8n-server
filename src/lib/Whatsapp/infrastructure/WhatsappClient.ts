@@ -59,6 +59,19 @@ type InstanceState = {
   status: ConnectionStatus;
 };
 
+// The provider also injects from a navigation handler that nobody awaits, where
+// a rejection would end the process and take every other instance with it.
+class ManagedClient extends Client {
+  async inject(): Promise<void> {
+    try {
+      // @ts-expect-error The provider omits this method from its types.
+      await super.inject();
+    } catch (error) {
+      this.emit("auth_failure", error);
+    }
+  }
+}
+
 export class WhatsAppClientManager {
   private readonly instances = new Map<string, InstanceState>();
   private postgresSessionStore: PostgresSessionStore | null = null;
@@ -66,7 +79,7 @@ export class WhatsAppClientManager {
 
   constructor(
     private readonly createClient = (instanceId: string): WhatsAppWebClient =>
-      new Client({
+      new ManagedClient({
         authStrategy: this.buildAuthStrategy(instanceId),
         puppeteer: { args: PUPPETEER_ARGS },
       }),
