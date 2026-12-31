@@ -19,5 +19,6 @@ export interface WhatsappRepository {
     broadcast: BroadcastMessage,
     delay: number,
     instanceId?: string,
+    signal?: AbortSignal,
   ): Promise<BroadcastResult>;
 }

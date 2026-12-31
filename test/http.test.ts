@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hono } from "hono";
+import { env } from "../src/lib/Shared/infrastructure/config/env";
 import { createApp } from "../src/lib/Shared/infrastructure/hono/createApp";
 import { createIdempotencyMiddleware } from "../src/lib/Shared/infrastructure/hono/middlewares/idempotencyMiddleware";
 import { registerRoutes } from "../src/lib/Shared/infrastructure/routes/registerRoutes";
@@ -322,4 +323,37 @@ test("protected routes enforce the per-key rate limit", async () => {
   assert.equal(response?.status, 429);
   assert.equal(response?.headers.get("Retry-After") !== null, true);
   assert.equal((await publicHealth()).status, 200);
+});
+
+test("production hides the cause of a 500 from the client and logs it", async (t) => {
+  const previous = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  t.after(() => {
+    env.NODE_ENV = previous;
+  });
+  const log = t.mock.method(console, "error", () => {});
+  const app = createTestApp();
+  const failure = new Error("Target closed");
+  app.get("/broken", () => {
+    throw failure;
+  });
+  const headers = { "x-api-key": "test" };
+
+  const response = await app.request("/api/v1/broken", { headers });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { message: "Internal Server Error" });
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [[failure]]);
+
+  const invalid = await app.request("/api/v1/instances/bad%20id/chats", { headers });
+  assert.equal(invalid.status, 400);
+  assert.equal(log.mock.callCount(), 1);
+});
+
+test("the docs page pins the Scalar script with an integrity hash", async () => {
+  const response = await createTestApp().request("/api/v1/docs");
+  const html = await response.text();
+  assert.match(
+    html,
+    /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@scalar\/api-reference@\d+\.\d+\.\d+\/[^"]+" integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous">/,
+  );
 });

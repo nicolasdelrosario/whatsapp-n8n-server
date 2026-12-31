@@ -21,6 +21,8 @@ export const getAuthClientId = (instanceId: string): string =>
 const AUTH_DATA_PATH = "./.wwebjs_auth";
 const REMOTE_AUTH_BACKUP_SYNC_INTERVAL_MS = 300_000;
 const QR_CODE_TTL_MS = 60_000;
+const RECONNECT_BASE_DELAY_MS = 5_000;
+const RECONNECT_MAX_DELAY_MS = 300_000;
 const PUPPETEER_ARGS = [
   "--no-sandbox",
   "--disable-setuid-sandbox",
@@ -32,11 +34,7 @@ const PUPPETEER_ARGS = [
 ];
 
 export type ConnectionStatus =
-  | "initializing"
-  | "qr"
-  | "authenticating"
-  | "ready"
-  | "disconnected";
+  "initializing" | "qr" | "authenticating" | "ready" | "disconnected";
 export const INSTANCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export const validateInstanceId = (instanceId: string): string => {
@@ -53,6 +51,9 @@ type InstanceState = {
   initialization?: Promise<void>;
   closing?: Promise<void>;
   deleting?: Promise<boolean>;
+  keepConnected: boolean;
+  reconnectAttempts: number;
+  reconnectTimer?: NodeJS.Timeout;
   qrCode: string | null;
   qrCodeExpiresAt: number | null;
   status: ConnectionStatus;
@@ -75,6 +76,8 @@ export class WhatsAppClientManager {
 
   private newState(): InstanceState {
     return {
+      keepConnected: false,
+      reconnectAttempts: 0,
       qrCode: null,
       qrCodeExpiresAt: null,
       status: "disconnected",
@@ -160,8 +163,10 @@ export class WhatsAppClientManager {
     )
       return;
 
+    clearTimeout(state.reconnectTimer);
     const client = this.createClient(instanceId);
     state.client = client;
+    state.keepConnected = true;
     state.status = "initializing";
     const active = () => state.client === client && !state.closing;
     const reset = (status: ConnectionStatus) => {
@@ -172,7 +177,9 @@ export class WhatsAppClientManager {
     const fail = (error: unknown) => {
       if (!active()) return;
       console.error(`WhatsApp instance ${instanceId} failed:`, error);
-      void this.disconnect(instanceId);
+      void this.closeClient(instanceId, state).then(() =>
+        this.scheduleReconnect(instanceId, state),
+      );
     };
     client.on("qr", (qr) => {
       if (!active()) return;
@@ -187,6 +194,7 @@ export class WhatsAppClientManager {
     client.on("ready", () => {
       if (!active()) return;
       reset("ready");
+      state.reconnectAttempts = 0;
       void client
         .setBackgroundSync(true)
         .catch((error) => console.warn("Failed to sync chat history:", error));
@@ -216,18 +224,55 @@ export class WhatsAppClientManager {
       }
     });
     client.on("auth_failure", fail);
-    state.initialization = Promise.resolve().then(() => {
-      if (active()) return client.initialize();
+    state.initialization = Promise.resolve().then(async () => {
+      if (!active()) return;
+      await client.initialize();
+      // The provider does not report crashes once it has initialized.
+      client.pupBrowser?.once("disconnected", () =>
+        fail(new Error("Chromium closed unexpectedly")),
+      );
+      client.pupPage?.once("error", fail);
     });
     void state.initialization.catch(fail);
   }
 
+  private scheduleReconnect(instanceId: string, state: InstanceState): void {
+    if (this.closing || !state.keepConnected || state.client) return;
+    const delayMs = Math.min(
+      RECONNECT_BASE_DELAY_MS * 2 ** state.reconnectAttempts,
+      RECONNECT_MAX_DELAY_MS,
+    );
+    state.reconnectAttempts += 1;
+    console.warn(
+      `Reconnecting WhatsApp instance ${instanceId} in ${delayMs / 1000}s`,
+    );
+    state.reconnectTimer = setTimeout(() => {
+      void this.connect(instanceId).catch((error) =>
+        console.error(
+          `Failed to reconnect WhatsApp instance ${instanceId}:`,
+          error,
+        ),
+      );
+    }, delayMs).unref();
+  }
+
   async disconnect(instanceId = DEFAULT_INSTANCE_ID): Promise<void> {
     const state = this.instances.get(validateInstanceId(instanceId));
-    if (!state?.client) return;
+    if (!state) return;
+    state.keepConnected = false;
+    state.reconnectAttempts = 0;
+    clearTimeout(state.reconnectTimer);
+    await this.closeClient(instanceId, state);
+  }
+
+  private async closeClient(
+    instanceId: string,
+    state: InstanceState,
+  ): Promise<void> {
+    const client = state.client;
+    if (!client) return;
     if (state.closing) return state.closing;
 
-    const client = state.client;
     state.status = "disconnected";
     state.qrCode = null;
     state.qrCodeExpiresAt = null;

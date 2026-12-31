@@ -1,3 +1,5 @@
+import { InvalidMessageDataError } from "@/lib/Whatsapp/domain/exceptions/InvalidMessageDataError";
+
 export class MessageId {
   public readonly value: string;
 
@@ -8,6 +10,6 @@ export class MessageId {
 
   private validateMessageId(id: string): void {
     if (!id || id.trim().length === 0)
-      throw new Error("MessageId cannot be empty");
+      throw new InvalidMessageDataError("MessageId cannot be empty");
   }
 }

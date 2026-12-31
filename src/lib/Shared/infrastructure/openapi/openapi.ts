@@ -1,4 +1,9 @@
 const specUrl = "/api/v1/openapi.json";
+// Pinned with its hash because users type their API key into this page.
+const scalarUrl =
+  "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.89.0/dist/browser/standalone.js";
+const scalarIntegrity =
+  "sha384-xe2T/vWpnA8/GyHv6E94/qAF/Ajwj9UzVI2Q5fRon0voFzu5RRIIc+3+XDsFp5zB";
 
 const jsonResponse = (description: string, schema: string) => ({
   description,
@@ -523,6 +528,8 @@ export const openApiDocument = {
             name: "chatId",
             in: "path",
             required: true,
+            description:
+              "An international phone number without a plus sign, or a WhatsApp chat ID.",
             schema: { type: "string", pattern: "^[A-Za-z0-9:_.@-]+$" },
           },
           {
@@ -535,6 +542,7 @@ export const openApiDocument = {
           ...protectedResponses,
           200: jsonResponse("Recent chat messages.", "ChatMessagesResponse"),
           400: jsonResponse("Invalid instance or chat ID.", "ErrorResponse"),
+          404: jsonResponse("Chat not found.", "ErrorResponse"),
           503: { $ref: "#/components/responses/WhatsAppNotReady" },
         },
       },
@@ -982,7 +990,7 @@ export const renderScalarHtml = () => `<!doctype html>
   </head>
   <body>
     <div id="app"></div>
-    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+    <script src="${scalarUrl}" integrity="${scalarIntegrity}" crossorigin="anonymous"></script>
     <script>
       if (!window.Scalar?.createApiReference) {
         document.getElementById('app').innerHTML = '<p style="color:white;padding:24px;font-family:monospace">Scalar failed to load.</p>';

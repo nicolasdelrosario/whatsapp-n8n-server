@@ -122,3 +122,40 @@ test(
     assert.equal(deliveries, 0);
   },
 );
+
+test("DurableBroadcastQueue aborts a running broadcast on stop and saves its result", { timeout: 2000 }, async () => {
+  const running = Promise.withResolvers<void>();
+  const writes: unknown[][] = [];
+  const result = {
+    sent: 1,
+    failed: [{ chatId: "51987654321", reason: "Gateway stopped before sending" }],
+  };
+  let claimed = false;
+  const queue = new DurableBroadcastQueue(
+    {
+      run: async (_chatIds, _message, _delay, _instanceId, signal) => {
+        assert.ok(signal);
+        running.resolve();
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+        return result;
+      },
+    },
+    {
+      enqueueJob: async () => {},
+      failInterruptedJobs: async () => {},
+      claimJob: async () => {
+        if (claimed) return undefined;
+        claimed = true;
+        return { id: "job", instanceId: "default", payload: {} };
+      },
+      finishJob: async (...args) => {
+        writes.push(args);
+      },
+    },
+    () => ["default"],
+  );
+  queue.start();
+  await running.promise;
+  await queue.stop();
+  assert.deepEqual(writes, [["job", "partial", result]]);
+});

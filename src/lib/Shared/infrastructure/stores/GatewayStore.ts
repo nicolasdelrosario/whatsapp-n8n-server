@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS gateway_outbound_jobs (id UUID PRIMARY KEY, instance_
 CREATE INDEX IF NOT EXISTS gateway_outbound_jobs_ready ON gateway_outbound_jobs(status, created_at);
 CREATE TABLE IF NOT EXISTS gateway_webhook_attempts (id BIGSERIAL PRIMARY KEY, event_id TEXT NOT NULL, url TEXT NOT NULL, payload JSONB NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), delivered_at TIMESTAMPTZ);`;
 
+const IDEMPOTENCY_PURGE_INTERVAL_MS = 60 * 60 * 1000;
+
 export type DurableInstance = {
   id: string;
   createdAt: string;
@@ -34,6 +36,7 @@ type DurableJob = {
 
 export class GatewayStore {
   private initialization?: Promise<void>;
+  private nextIdempotencyPurge = 0;
 
   constructor(readonly pool: PoolLike) {}
 
@@ -85,8 +88,20 @@ export class GatewayStore {
     );
     return r.rows[0];
   }
+  // Expired rows hold old response bodies and are otherwise only replaced when a key is reused.
+  private async purgeExpiredIdempotency() {
+    const now = Date.now();
+    if (now < this.nextIdempotencyPurge) return;
+    this.nextIdempotencyPurge = now + IDEMPOTENCY_PURGE_INTERVAL_MS;
+    await this.pool
+      .query("DELETE FROM gateway_idempotency WHERE expires_at <= NOW()")
+      .catch((error) =>
+        console.error("Failed to purge expired idempotency keys:", error),
+      );
+  }
   async reserveIdempotency(key: string, fingerprint: string) {
     await this.ready;
+    await this.purgeExpiredIdempotency();
     const r = await this.pool.query(
       "INSERT INTO gateway_idempotency (route_key, fingerprint, expires_at) VALUES ($1,$2,NOW()+INTERVAL '24 hours') ON CONFLICT (route_key) DO UPDATE SET fingerprint=EXCLUDED.fingerprint, status=NULL, headers=NULL, body=NULL, expires_at=EXCLUDED.expires_at WHERE gateway_idempotency.expires_at <= NOW()",
       [key, fingerprint],

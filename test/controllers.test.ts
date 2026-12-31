@@ -12,7 +12,14 @@ import { RecipientNotFoundError } from "../src/lib/Whatsapp/domain/exceptions/Re
 import type { ServicesContainer } from "../src/lib/Shared/infrastructure/services/createServicesContainer";
 import { createContext, readJsonResponse } from "./helpers";
 
-function createServices(overrides?: Partial<ServicesContainer["whatsapp"]>) {
+type FakeUseCases = Partial<
+  Record<
+    keyof ServicesContainer["whatsapp"],
+    { run: (...args: never[]) => Promise<unknown> }
+  >
+>;
+
+function createServices(overrides?: FakeUseCases) {
   const calls = {
     sendMessage: [] as Array<[string, string]>,
     replyMessage: [] as Array<[string, string, string]>,
@@ -41,7 +48,8 @@ function createServices(overrides?: Partial<ServicesContainer["whatsapp"]>) {
   const merged = { ...defaults, ...overrides };
 
   const services: ServicesContainer = {
-    whatsapp: merged as ServicesContainer["whatsapp"],
+    whatsapp: merged as unknown as ServicesContainer["whatsapp"],
+    broadcastQueue: null,
   };
 
   return { calls, services };

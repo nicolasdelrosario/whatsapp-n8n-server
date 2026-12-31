@@ -36,7 +36,7 @@ test("PostgreSQL gateway reservations and restart recovery", { skip: !connection
       await release.promise;
       return c.json({ calls });
     });
-    const send = (body: string) =>
+    const send = async (body: string) =>
       app.request("/send", { method: "POST", headers: { "idempotency-key": "test" }, body });
     const first = send("one");
     await Promise.race([
@@ -56,6 +56,19 @@ test("PostgreSQL gateway reservations and restart recovery", { skip: !connection
     await pool.query("UPDATE gateway_idempotency SET expires_at=NOW()-INTERVAL '1 second'");
     assert.deepEqual(await (await send("two")).json(), { calls: 2 });
     assert.deepEqual(await (await send("two")).json(), { calls: 2 });
+  });
+
+  await t.test("reserving a key purges the expired ones", async () => {
+    const count = async () =>
+      (await pool.query("SELECT 1 FROM gateway_idempotency WHERE route_key IN ('expired','live')")).rowCount;
+    const purging = new GatewayStore(pool);
+    await pool.query(
+      "INSERT INTO gateway_idempotency (route_key, fingerprint, expires_at) VALUES ('expired','a',NOW()-INTERVAL '1 second'),('live','b',NOW()+INTERVAL '1 hour')",
+    );
+    assert.equal(await count(), 2);
+    assert.equal(await purging.reserveIdempotency("purge-trigger", "c"), true);
+    assert.equal(await count(), 1);
+    assert.equal((await purging.getIdempotency("live"))?.fingerprint, "b");
   });
 
   await t.test("a definite pre-send 503 releases the key without relaxing unknown failures", async () => {

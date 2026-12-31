@@ -1,62 +1,47 @@
 import type { Context } from "hono";
+import type { Chat } from "whatsapp-web.js";
 import * as HttpStatusCodes from "@/lib/Shared/common/HttpStatusCodes";
 import { getGatewayStore } from "@/lib/Shared/infrastructure/stores/GatewayStore";
 import { InvalidMessageDataError } from "../../domain/exceptions/InvalidMessageDataError";
-import { readStoredMedia } from "../services/WebhookService";
+import {
+  readStoredMedia,
+  serializeProviderMessageId,
+} from "../services/WebhookService";
+import { toChatId } from "../services/WhatsappService";
 import { validateInstanceId, whatsappClientManager } from "../WhatsappClient";
 
 const instanceId = (c: Context) => c.req.param("instanceId") ?? "";
 
 export class InstanceController {
   async status(c: Context) {
-    try {
-      return c.json(
-        {
-          status: whatsappClientManager.getStatus(instanceId(c)),
-          service: "whatsapp",
-          timestamp: new Date().toISOString(),
-        },
-        HttpStatusCodes.OK,
-      );
-    } catch (error) {
-      return c.json(
-        {
-          message:
-            error instanceof Error ? error.message : "Invalid instanceId",
-        },
-        HttpStatusCodes.BAD_REQUEST,
-      );
-    }
+    return c.json(
+      {
+        status: whatsappClientManager.getStatus(instanceId(c)),
+        service: "whatsapp",
+        timestamp: new Date().toISOString(),
+      },
+      HttpStatusCodes.OK,
+    );
   }
 
   async qr(c: Context) {
-    try {
-      const id = instanceId(c);
-      const status = whatsappClientManager.getStatus(id);
-      const qrCode = whatsappClientManager.getQrCode(id);
-      if (status === "ready")
-        return c.json(
-          { message: "Whatsapp is already connected", status },
-          HttpStatusCodes.OK,
-        );
-      if (!qrCode)
-        return c.json(
-          { message: "QR code not available yet. Please try again.", status },
-          HttpStatusCodes.ACCEPTED,
-        );
+    const id = instanceId(c);
+    const status = whatsappClientManager.getStatus(id);
+    const qrCode = whatsappClientManager.getQrCode(id);
+    if (status === "ready")
       return c.json(
-        { message: "Scan this QR code with WhatsApp", status, qrCode },
+        { message: "Whatsapp is already connected", status },
         HttpStatusCodes.OK,
       );
-    } catch (error) {
+    if (!qrCode)
       return c.json(
-        {
-          message:
-            error instanceof Error ? error.message : "Invalid instanceId",
-        },
-        HttpStatusCodes.BAD_REQUEST,
+        { message: "QR code not available yet. Please try again.", status },
+        HttpStatusCodes.ACCEPTED,
       );
-    }
+    return c.json(
+      { message: "Scan this QR code with WhatsApp", status, qrCode },
+      HttpStatusCodes.OK,
+    );
   }
 
   async connect(c: Context) {
@@ -139,18 +124,26 @@ export class InstanceController {
       100,
     );
     const client = whatsappClientManager.requireReady(id);
-    const chat = await client.getChatById(chatId);
+    // The provider returns nothing for an unknown chat despite its types.
+    const chat = (await client.getChatById(toChatId(chatId))) as
+      | Chat
+      | undefined;
+    if (!chat)
+      return c.json({ message: "Chat not found" }, HttpStatusCodes.NOT_FOUND);
     const messages = await chat.fetchMessages({ limit });
     return c.json(
-      messages.map((message) => ({
-        providerMessageId: message.id._serialized,
-        messageId: message.id._serialized,
-        from: message.from,
-        to: message.to,
-        body: message.body,
-        type: message.type,
-        timestamp: message.timestamp,
-      })),
+      messages.map((message) => {
+        const providerMessageId = serializeProviderMessageId(message.id);
+        return {
+          providerMessageId,
+          messageId: providerMessageId,
+          from: message.from,
+          to: message.to,
+          body: message.body,
+          type: message.type,
+          timestamp: message.timestamp,
+        };
+      }),
     );
   }
 

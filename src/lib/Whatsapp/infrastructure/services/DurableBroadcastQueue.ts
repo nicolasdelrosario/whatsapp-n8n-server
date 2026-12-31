@@ -9,6 +9,7 @@ export class DurableBroadcastQueue {
   private processing?: Promise<void>;
   private recovered = false;
   private timer?: NodeJS.Timeout;
+  private shutdown = new AbortController();
   private pendingResult?: Parameters<GatewayStore["finishJob"]>;
 
   constructor(
@@ -23,6 +24,7 @@ export class DurableBroadcastQueue {
 
   start() {
     if (this.timer) return;
+    this.shutdown = new AbortController();
     this.timer = setInterval(() => this.process(), 1000).unref();
     this.process();
   }
@@ -30,6 +32,7 @@ export class DurableBroadcastQueue {
   async stop() {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.shutdown.abort();
     await this.processing;
   }
 
@@ -81,6 +84,7 @@ export class DurableBroadcastQueue {
             job.payload.message as string,
             Number(job.payload.delay),
             job.instanceId,
+            this.shutdown.signal,
           );
           this.pendingResult = [
             job.id,

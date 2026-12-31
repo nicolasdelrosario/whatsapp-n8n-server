@@ -7,9 +7,8 @@ import { InvalidMessageDataError } from "@/lib/Whatsapp/domain/exceptions/Invali
 import { RecipientNotFoundError } from "@/lib/Whatsapp/domain/exceptions/RecipientNotFoundError";
 import { WhatsappClientIsNotReadyError } from "@/lib/Whatsapp/domain/exceptions/WhatsappClientIsNotReadyError";
 
-const isProd = env?.NODE_ENV === "production";
-
 export const onError: ErrorHandler = (err, c) => {
+  const isProd = env.NODE_ENV === "production";
   if (err instanceof WhatsappClientIsNotReadyError) {
     c.header("Retry-After", "5");
     return c.json(
@@ -19,7 +18,6 @@ export const onError: ErrorHandler = (err, c) => {
   }
   if (err instanceof RecipientNotFoundError)
     return c.json({ message: err.message }, HttpStatusCodes.NOT_FOUND);
-  if (!isProd) console.error(err);
   const currentStatus =
     "status" in err ? (err.status as StatusCode) : c.res.status;
 
@@ -32,6 +30,9 @@ export const onError: ErrorHandler = (err, c) => {
     : currentStatus !== HttpStatusCodes.OK
       ? currentStatus
       : HttpStatusCodes.INTERNAL_SERVER_ERROR;
+  // Production responses hide the cause, so the log has to keep it.
+  if (!isProd || statusCode >= HttpStatusCodes.INTERNAL_SERVER_ERROR)
+    console.error(err);
   const response: { message: string; stack?: string } = {
     message:
       err instanceof SyntaxError
