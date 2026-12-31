@@ -1,10 +1,37 @@
 # WhatsApp n8n Server
 
-Self-hosted gateway that lets n8n or any HTTP client send WhatsApp messages and receive events through webhooks. It uses [`whatsapp-web.js`](https://github.com/pedroslopez/whatsapp-web.js) and links to your WhatsApp account by QR code.
+[![Verify](https://github.com/nicolasdelrosario/whatsapp-n8n-server/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/nicolasdelrosario/whatsapp-n8n-server/actions/workflows/verify.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933.svg?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539.svg?logo=openapiinitiative&logoColor=white)](#api)
 
-The API supports text, replies, attachments, queued broadcasts, separate sessions for named instances, and signed webhooks. This is an unofficial WhatsApp Web integration. WhatsApp Web changes can interrupt authentication or delivery.
+Self-hosted gateway that lets n8n or any HTTP client send WhatsApp messages and receive events through webhooks. It uses [`whatsapp-web.js`](https://github.com/wwebjs/whatsapp-web.js) and links to your WhatsApp account by QR code.
 
-[Docker quick start](#quick-start-with-docker) · [Try it in n8n](#try-it-in-n8n) · [API](#api) · [Deployment](./DEPLOYMENT.md)
+[Quick start](#quick-start-with-docker) · [Try it in n8n](#try-it-in-n8n) · [API](#api) · [Webhooks](#incoming-webhooks) · [Configuration](#configuration) · [Deployment](./DEPLOYMENT.md)
+
+> [!IMPORTANT]
+> This is an unofficial WhatsApp Web integration. WhatsApp Web changes can interrupt authentication or delivery. Message only people who agreed to hear from you.
+
+## Features
+
+- **Messages:** send text, replies, images, audio, video and documents.
+- **Broadcasts:** queue up to 100 recipients per request and poll the result of each job.
+- **Webhooks:** receive incoming messages and delivery status, signed with HMAC-SHA256.
+- **Safe retries:** repeat a request with the same idempotency key without sending the message twice.
+- **Several accounts:** run a separate session for each named instance.
+- **Recovery:** instances reconnect on their own after a crash or a dropped connection.
+- **Optional PostgreSQL:** keep sessions, queued broadcasts and idempotency keys across restarts.
+- **Operations:** health checks, Prometheus request counters, rate limiting and an interactive API reference.
+
+## How It Works
+
+```mermaid
+flowchart LR
+  client["n8n or HTTP client"] -- "REST API + API key" --> gateway["WhatsApp n8n Server"]
+  gateway -- "signed webhooks" --> receiver["n8n webhook"]
+  gateway <-- "Chromium session" --> whatsapp["WhatsApp Web"]
+  gateway -. "optional" .-> postgres[("PostgreSQL")]
+```
 
 ## Requirements
 
@@ -89,9 +116,29 @@ Protected endpoints require the API key.
 x-api-key: REPLACE_WITH_YOUR_API_KEY
 ```
 
-- Default session and QR status: `GET /api/v1/status` and `GET /api/v1/qr-code`.
-- Named sessions, text and media, and chat history: `/api/v1/instances`. See [session persistence](#session-persistence).
-- Public endpoints: `/api/v1/health/live`, `/api/v1/health/ready`, `/api/v1/metrics`, and the API reference.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/status` | Connection status of the default session |
+| `GET` | `/qr-code` | Current QR of the default session |
+| `POST` | `/send-message` | Send a text message |
+| `POST` | `/reply-message` | Reply to a message |
+| `POST` | `/broadcast-message` | Queue a broadcast |
+| `GET` | `/broadcasts/:id` | Broadcast job status and result |
+| `GET` `POST` | `/instances` | List or register named instances |
+| `DELETE` | `/instances/:instanceId` | Remove an instance |
+| `GET` | `/instances/:instanceId/status` | Connection status of an instance |
+| `GET` | `/instances/:instanceId/qr` | Current QR of an instance |
+| `POST` | `/instances/:instanceId/connect` | Connect an instance |
+| `POST` | `/instances/:instanceId/disconnect` | Disconnect an instance |
+| `POST` | `/instances/:instanceId/messages` | Send text or media |
+| `POST` | `/instances/:instanceId/send-message` | Send a text message from an instance |
+| `POST` | `/instances/:instanceId/reply-message` | Reply from an instance |
+| `POST` | `/instances/:instanceId/broadcast-message` | Queue a broadcast from an instance |
+| `GET` | `/instances/:instanceId/chats` | List up to 100 chats |
+| `GET` | `/instances/:instanceId/chats/:chatId/messages` | Recent messages of a chat |
+| `GET` | `/instances/:instanceId/media/:mediaId` | Download a received attachment |
+
+These endpoints are public: `/health`, `/health/live`, `/health/ready`, `/metrics`, `/openapi.json` and `/docs`.
 
 ## Send A Message
 
