@@ -59,8 +59,7 @@ export type IncomingMessageWebhook = {
   quotedMessageId?: string;
 };
 type WebhookPayload =
-  | IncomingMessageWebhook
-  | ReturnType<typeof createMessageStatusWebhook>;
+  IncomingMessageWebhook | ReturnType<typeof createMessageStatusWebhook>;
 
 const pendingWebhooks = new Set<Promise<void>>();
 let acceptingWebhooks = true;
@@ -179,8 +178,9 @@ export async function storeIncomingMedia(
   if (!media) return undefined;
   const data = await readBoundedMedia(media.stream, env.MEDIA_MAX_BYTES).catch(
     (error: unknown) => {
-      if (error instanceof InvalidMessageDataError) return undefined;
-      throw error;
+      if (!(error instanceof InvalidMessageDataError)) throw error;
+      console.warn("Skipped inbound WhatsApp media:", error.message);
+      return undefined;
     },
   );
   if (!data) return undefined;
@@ -188,9 +188,11 @@ export async function storeIncomingMedia(
   const directory = path.join(env.MEDIA_DIR, instanceId);
   await mkdir(directory, { recursive: true });
   const mimetype = media.mimetype || "application/octet-stream";
+  // Voice notes arrive as "audio/ogg; codecs=opus".
   const extension =
     mimetype
-      .split("/")[1]
+      .split(";")[0]
+      ?.split("/")[1]
       ?.replace(/[^a-z0-9]/gi, "")
       .slice(0, 32) || "bin";
   await writeFile(path.join(directory, `${mediaId}.${extension}`), data);

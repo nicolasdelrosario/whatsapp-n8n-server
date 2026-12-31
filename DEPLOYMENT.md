@@ -62,7 +62,14 @@ POSTGRES_URL=postgresql://gateway:ENCODED_PASSWORD@db.example.com:5432/whatsapp?
 
 If the database uses a private CA, mount the CA certificate into the gateway container and add `sslrootcert` with its container path to the connection string. [node-postgres TLS configuration](https://node-postgres.com/features/ssl)
 
-Back up the PostgreSQL database. Queued broadcasts survive a restart. Broadcasts interrupted while processing are marked failed and require review before resending because some recipients may already have received the message.
+Back up the PostgreSQL database. Queued broadcasts survive a restart. A clean shutdown saves the partial result of a running broadcast. Broadcasts interrupted by a crash are marked failed and require review before resending because some recipients may already have received the message.
+
+The gateway deletes expired idempotency records on its own. It keeps finished broadcasts and webhook deliveries, which contain phone numbers and message content, until you remove them. Schedule a cleanup that matches your retention policy, for example:
+
+```sql
+DELETE FROM gateway_webhook_attempts WHERE created_at < NOW() - INTERVAL '30 days';
+DELETE FROM gateway_outbound_jobs WHERE completed_at < NOW() - INTERVAL '30 days';
+```
 
 Keep the Compose project name stable so the app reuses its volumes. Back up the `whatsapp-session` volume if you use local session storage, and back up the `whatsapp-media` volume if your workflows need inbound attachments. Stop the gateway before copying or restoring volume contents. Restrict access to backups and define how long to retain media and backup copies.
 

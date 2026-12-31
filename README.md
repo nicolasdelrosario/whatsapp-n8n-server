@@ -157,7 +157,7 @@ curl http://127.0.0.1:3000/api/v1/broadcasts/REPLACE_WITH_JOB_ID \
 
 Possible job states are `queued`, `processing`, `completed`, `partial` and `failed`.
 
-Without PostgreSQL the queue is in memory and job results expire 24 hours after processing ends. With PostgreSQL, queued jobs survive a restart and wait until their instance ID is ready. Removing an instance leaves its queued PostgreSQL jobs in place. A job interrupted while processing is marked `failed` with an explanation. Some recipients may already have received the message, so review the original broadcast before resending it.
+Without PostgreSQL the queue is in memory and job results expire 24 hours after processing ends. With PostgreSQL, queued jobs survive a restart and wait until their instance ID is ready. Removing an instance leaves its queued PostgreSQL jobs in place. A clean shutdown stops a running PostgreSQL broadcast and saves its result, listing the recipients it did not reach in `failed`. After a crash or forced stop, the interrupted job is marked `failed` without that list. Some recipients may already have received the message, so review the original broadcast before resending it.
 
 ## Idempotency
 
@@ -224,7 +224,7 @@ For a local Signaldesk setup with both processes running natively, run the gatew
 
 ## Session Persistence
 
-The default session connects at startup. For a named or explicitly disconnected session, call `POST /api/v1/instances/:instanceId/connect` (use `default` for the default session), poll its status, and scan its QR if needed. Send and chat history requests return `503` with `Retry-After` while their instance is offline. Deleting an instance removes its registration and closes the client. Its authentication data and existing PostgreSQL jobs can still be used if that ID is connected again. To revoke the device, unlink it from WhatsApp's **Linked devices** screen.
+The default session connects at startup. For a named or explicitly disconnected session, call `POST /api/v1/instances/:instanceId/connect` (use `default` for the default session), poll its status, and scan its QR if needed. If Chromium crashes, a launch fails, or WhatsApp drops the connection, the gateway reconnects that instance on its own, waiting 5 seconds at first and up to 5 minutes between attempts. Disconnecting or deleting the instance stops the retries. Send and chat history requests return `503` with `Retry-After` while their instance is offline. Deleting an instance removes its registration and closes the client. Its authentication data and existing PostgreSQL jobs can still be used if that ID is connected again. To revoke the device, unlink it from WhatsApp's **Linked devices** screen.
 
 ### LocalAuth
 
@@ -264,7 +264,7 @@ Run the complete local verification:
 npm run verify
 ```
 
-This runs the test suite, Biome and TypeScript checking.
+This runs the test suite, Biome and TypeScript checking of the source and the tests.
 
 Validate the Docker image and liveness endpoint:
 

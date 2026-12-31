@@ -159,6 +159,123 @@ test("shutdown cancels pending reconnects and closes the manager to new instance
   assert.equal(clients, 1);
 });
 
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+const createReconnectingManager = (
+  initialize: () => Promise<void> = async () => {},
+) => {
+  const browsers: EventEmitter[] = [];
+  const clients: EventEmitter[] = [];
+  const manager = new WhatsAppClientManager(() => {
+    const pupBrowser = new EventEmitter();
+    const client = Object.assign(new EventEmitter(), {
+      pupBrowser,
+      pupPage: new EventEmitter(),
+      initialize,
+      destroy: async () => {},
+      setBackgroundSync: async () => {},
+    });
+    browsers.push(pupBrowser);
+    clients.push(client);
+    return client as unknown as Client;
+  });
+  return { browsers, clients, manager };
+};
+
+test("a Chromium crash takes the instance offline and reconnects it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { browsers, clients, manager } = createReconnectingManager();
+  await manager.connect();
+  await turn();
+  clients[0]?.emit("ready");
+  assert.equal(manager.getStatus(), "ready");
+
+  browsers[0]?.emit("disconnected");
+  assert.equal(manager.getStatus(), "disconnected");
+  await turn();
+  t.mock.timers.tick(4_999);
+  assert.equal(clients.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(clients.length, 2);
+  await turn();
+  clients[1]?.emit("ready");
+  assert.equal(manager.getStatus(), "ready");
+  await manager.close();
+});
+
+test("failed launches back off, and disconnecting stops the retries", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { clients, manager } = createReconnectingManager(async () => {
+    throw new Error("auth timeout");
+  });
+  await manager.connect();
+  await turn();
+  t.mock.timers.tick(5_000);
+  await turn();
+  assert.equal(clients.length, 2);
+  t.mock.timers.tick(5_000);
+  await turn();
+  assert.equal(clients.length, 2);
+  t.mock.timers.tick(5_000);
+  await turn();
+  assert.equal(clients.length, 3);
+
+  await manager.disconnect();
+  t.mock.timers.tick(600_000);
+  await turn();
+  assert.equal(clients.length, 3);
+  await manager.close();
+});
+
+test("chat history accepts phone numbers and returns 404 for unknown chats", async (t) => {
+  const requested: string[] = [];
+  t.mock.method(whatsappClientManager, "requireReady", () => ({
+    getChatById: async (chatId: string) => {
+      requested.push(chatId);
+      if (chatId !== "51123456789@c.us") return undefined;
+      return {
+        fetchMessages: async () => [
+          {
+            id: { fromMe: false, remote: chatId, id: "ABC123" },
+            from: chatId,
+            to: "51987654321@c.us",
+            body: "Hello",
+            type: "chat",
+            timestamp: 123,
+          },
+        ],
+      };
+    },
+  }));
+  const app = createApp();
+  registerRoutes(app);
+  const headers = { "x-api-key": "test" };
+  const history = (chatId: string) =>
+    app.request(`/api/v1/instances/default/chats/${chatId}/messages`, { headers });
+
+  const found = await history("51123456789");
+  assert.equal(found.status, 200);
+  assert.deepEqual(await found.json(), [
+    {
+      providerMessageId: "false_51123456789@c.us_ABC123",
+      messageId: "false_51123456789@c.us_ABC123",
+      from: "51123456789@c.us",
+      to: "51987654321@c.us",
+      body: "Hello",
+      type: "chat",
+      timestamp: 123,
+    },
+  ]);
+  const missing = await history("unknown@g.us");
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { message: "Chat not found" });
+  assert.deepEqual(requested, ["51123456789@c.us", "unknown@g.us"]);
+});
+
 const connectionString = process.env.TEST_DATABASE_URL;
 test("instance routes keep implicit connections visible in PostgreSQL", {
   skip: !connectionString,

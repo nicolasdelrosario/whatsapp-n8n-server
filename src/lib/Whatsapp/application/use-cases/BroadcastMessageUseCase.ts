@@ -11,6 +11,7 @@ export class BroadcastMessageUseCase {
     message: string,
     delay: number,
     instanceId?: string,
+    signal?: AbortSignal,
   ) {
     const chatIdObjects = [
       ...new Map(
@@ -30,6 +31,7 @@ export class BroadcastMessageUseCase {
       broadcastMessage,
       delay,
       instanceId,
+      signal,
     );
   }
 }

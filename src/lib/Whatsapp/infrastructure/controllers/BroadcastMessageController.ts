@@ -1,19 +1,16 @@
 import type { Context, TypedResponse } from "hono";
 import type { StatusCode } from "hono/utils/http-status";
 import * as HttpStatusCodes from "@/lib/Shared/common/HttpStatusCodes";
-import * as HttpStatusPhrases from "@/lib/Shared/common/HttpStatusPhrases";
 import { env } from "@/lib/Shared/infrastructure/config/env";
 import type {
   Controller,
   ControllerResponse,
 } from "@/lib/Shared/infrastructure/controllers/Controller";
 import type { ServicesContainer } from "@/lib/Shared/infrastructure/services/createServicesContainer";
-import { EmptyMessageContentError } from "@/lib/Whatsapp/domain/exceptions/EmptyMessageContentError";
-import { InvalidMessageDataError } from "@/lib/Whatsapp/domain/exceptions/InvalidMessageDataError";
-import { InvalidPhoneNumberError } from "@/lib/Whatsapp/domain/exceptions/InvalidPhoneNumberError";
 import { broadcastMessageSchema } from "@/lib/Whatsapp/infrastructure/schemas/whatsappSchemas";
 import { broadcastQueue } from "@/lib/Whatsapp/infrastructure/services/BroadcastQueue";
 import { validateInstanceId } from "@/lib/Whatsapp/infrastructure/WhatsappClient";
+import { toErrorResponse } from "./errorResponse";
 
 export class BroadcastMessageController implements Controller {
   async run(
@@ -54,25 +51,7 @@ export class BroadcastMessageController implements Controller {
         HttpStatusCodes.ACCEPTED,
       );
     } catch (error) {
-      if (
-        error instanceof InvalidPhoneNumberError ||
-        error instanceof InvalidMessageDataError ||
-        error instanceof EmptyMessageContentError
-      ) {
-        return c.json(
-          { status: HttpStatusPhrases.BAD_REQUEST, message: error.message },
-          HttpStatusCodes.BAD_REQUEST,
-        );
-      }
-
-      if (error instanceof Error && error.name === "ZodError") {
-        return c.json(
-          { status: HttpStatusPhrases.BAD_REQUEST, message: error.message },
-          HttpStatusCodes.BAD_REQUEST,
-        );
-      }
-
-      throw error;
+      return toErrorResponse(c, error);
     }
   }
 }

@@ -166,6 +166,25 @@ test("inbound media is stored within the byte limit and closes oversized streams
   });
   assert.equal(await readStoredMedia("support", media.mediaId), undefined);
 
+  const voiceNote = await storeIncomingMedia(
+    {
+      ...message,
+      downloadMediaStream: async () => ({
+        stream: (async function* () {
+          yield Buffer.from("ogg");
+        })(),
+        mimetype: "audio/ogg; codecs=opus",
+      }),
+    },
+    "voice",
+  );
+  assert.ok(voiceNote);
+  assert.equal(voiceNote.mimetype, "audio/ogg; codecs=opus");
+  assert.equal(
+    (await readStoredMedia("voice", voiceNote.mediaId))?.filename,
+    `${voiceNote.mediaId}.ogg`,
+  );
+
   let closed = false;
   const oversized = await storeIncomingMedia(
     {
@@ -285,7 +304,7 @@ test("shutdown stops new webhooks and waits for media and delivery already in fl
   const response = Promise.withResolvers<Response>();
   const requestStarted = Promise.withResolvers<void>();
   const events: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url, options) => {
+  t.mock.method(globalThis, "fetch", async (_url: unknown, options: { body: string }) => {
     const { event } = JSON.parse(options.body);
     events.push(event);
     if (event !== "message.received") return new Response(null, { status: 204 });

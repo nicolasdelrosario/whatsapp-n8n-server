@@ -179,3 +179,30 @@ test("provider fallback refuses to choose between distinct matching acknowledgem
     undefined,
   );
 });
+
+test("an aborted broadcast skips the wait and reports the chats it did not reach", async () => {
+  const shutdown = new AbortController();
+  const sent: string[] = [];
+  const client = Object.assign(new EventEmitter(), {
+    async sendMessage(chatId: string) {
+      sent.push(chatId);
+      shutdown.abort();
+      return { id: { _serialized: "delivered" } };
+    },
+  });
+  const service = new WhatsappService(() => client as unknown as Client);
+  const chats = ["51123456789", "51987654321", "51555666777"].map((id) => new ChatId(id));
+  const started = Date.now();
+  const result = await service.broadcastMessage(
+    new BroadcastMessage(chats, new MessageContent("test")), 60_000, undefined, shutdown.signal,
+  );
+  assert.ok(Date.now() - started < 5_000);
+  assert.deepEqual(sent, ["51123456789@c.us"]);
+  assert.deepEqual(result, {
+    sent: 1,
+    failed: ["51987654321", "51555666777"].map((chatId) => ({
+      chatId,
+      reason: "Gateway stopped before sending",
+    })),
+  });
+});

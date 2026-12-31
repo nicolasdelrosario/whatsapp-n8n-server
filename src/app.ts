@@ -54,6 +54,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
         await whatsappClientManager.close();
         await getGatewayStore()?.close();
         clearTimeout(timeout);
+        // An in-memory broadcast can still hold the event loop open.
+        process.exit(0);
       })
       .catch((error) => {
         console.error("Gateway shutdown failed:", error);

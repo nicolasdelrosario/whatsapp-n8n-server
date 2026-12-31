@@ -7,12 +7,9 @@ import type {
   ControllerResponse,
 } from "@/lib/Shared/infrastructure/controllers/Controller";
 import type { ServicesContainer } from "@/lib/Shared/infrastructure/services/createServicesContainer";
-import { EmptyMessageContentError } from "@/lib/Whatsapp/domain/exceptions/EmptyMessageContentError";
-import { InvalidMessageDataError } from "@/lib/Whatsapp/domain/exceptions/InvalidMessageDataError";
-import { InvalidPhoneNumberError } from "@/lib/Whatsapp/domain/exceptions/InvalidPhoneNumberError";
-import { RecipientNotFoundError } from "@/lib/Whatsapp/domain/exceptions/RecipientNotFoundError";
 import { sendMessageSchema } from "@/lib/Whatsapp/infrastructure/schemas/whatsappSchemas";
 import { validateInstanceId } from "@/lib/Whatsapp/infrastructure/WhatsappClient";
+import { toErrorResponse } from "./errorResponse";
 
 export class SendMessageController implements Controller {
   async run(
@@ -39,32 +36,7 @@ export class SendMessageController implements Controller {
         HttpStatusCodes.OK,
       );
     } catch (error) {
-      if (
-        error instanceof InvalidPhoneNumberError ||
-        error instanceof InvalidMessageDataError ||
-        error instanceof EmptyMessageContentError
-      ) {
-        return c.json(
-          { status: HttpStatusPhrases.BAD_REQUEST, message: error.message },
-          HttpStatusCodes.BAD_REQUEST,
-        );
-      }
-
-      if (error instanceof RecipientNotFoundError) {
-        return c.json(
-          { status: HttpStatusPhrases.NOT_FOUND, message: error.message },
-          HttpStatusCodes.NOT_FOUND,
-        );
-      }
-
-      if (error instanceof Error && error.name === "ZodError") {
-        return c.json(
-          { status: HttpStatusPhrases.BAD_REQUEST, message: error.message },
-          HttpStatusCodes.BAD_REQUEST,
-        );
-      }
-
-      throw error;
+      return toErrorResponse(c, error);
     }
   }
 }

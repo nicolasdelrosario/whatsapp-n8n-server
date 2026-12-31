@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Client as WhatsAppWebClient } from "whatsapp-web.js";
 import pkg from "whatsapp-web.js";
 import { env } from "@/lib/Shared/infrastructure/config/env";
@@ -15,7 +16,7 @@ import { downloadMedia } from "./media";
 import { serializeProviderMessageId } from "./WebhookService";
 
 const WHATSAPP_SUFFIX = "@c.us";
-const toChatId = (input: string) =>
+export const toChatId = (input: string) =>
   input.includes("@") ? input : `${input.replace(/^\+/, "")}${WHATSAPP_SUFFIX}`;
 const { MessageMedia } = pkg;
 type WhatsAppMessage = Awaited<ReturnType<WhatsAppWebClient["sendMessage"]>>;
@@ -190,6 +191,7 @@ export class WhatsappService implements WhatsappRepository {
     broadcastMessage: BroadcastMessage,
     delay: number,
     instanceId?: string,
+    signal?: AbortSignal,
   ): Promise<BroadcastResult> {
     const { chatIds, message } = broadcastMessage.toPrimitives();
 
@@ -202,6 +204,10 @@ export class WhatsappService implements WhatsappRepository {
     let sent = 0;
 
     for (const [index, chatId] of chatIds.entries()) {
+      if (signal?.aborted) {
+        failed.push({ chatId, reason: "Gateway stopped before sending" });
+        continue;
+      }
       try {
         await this.sendConfirmed(client, toChatId(chatId), message);
         sent += 1;
@@ -214,7 +220,8 @@ export class WhatsappService implements WhatsappRepository {
       }
 
       if (index < chatIds.length - 1 && delay > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        // An abort only skips the wait; the loop reports the remaining chats.
+        await sleep(delay, undefined, { signal }).catch(() => undefined);
       }
     }
 
