@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import type { Client } from "whatsapp-web.js";
 import { test } from "node:test";
 import { Pool } from "pg";
+import whatsapp from "whatsapp-web.js";
 import { env } from "../src/lib/Shared/infrastructure/config/env";
 import { createApp } from "../src/lib/Shared/infrastructure/hono/createApp";
 import { registerRoutes } from "../src/lib/Shared/infrastructure/routes/registerRoutes";
@@ -228,6 +229,33 @@ test("failed launches back off, and disconnecting stops the retries", async (t) 
   t.mock.timers.tick(600_000);
   await turn();
   assert.equal(clients.length, 3);
+  await manager.close();
+});
+
+test("a failed injection after a navigation reconnects instead of ending the process", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  type InjectingClient = Client & { inject: () => Promise<void> };
+  const clients: InjectingClient[] = [];
+  t.mock.method(whatsapp.Client.prototype, "initialize", async function (this: InjectingClient) {
+    clients.push(this);
+  });
+  t.mock.method(whatsapp.Client.prototype, "inject", async () => {
+    throw "auth timeout";
+  });
+  const manager = new WhatsAppClientManager();
+  await manager.connect();
+  await turn();
+  clients[0]?.emit("ready");
+  assert.equal(manager.getStatus(), "ready");
+
+  await clients[0]?.inject();
+  assert.equal(manager.getStatus(), "disconnected");
+  await turn();
+  t.mock.timers.tick(5_000);
+  await turn();
+  assert.equal(clients.length, 2);
   await manager.close();
 });
 
