@@ -16,9 +16,9 @@ const unzipper = createRequire(import.meta.url)("unzipper") as {
 export class ManagedRemoteAuth extends whatsapp.RemoteAuth {
   // The provider exposes these at runtime, but omits them from its types.
   declare readonly backupSyncIntervalMs: number;
-  private declare readonly sessionName: string;
-  private declare readonly store: Store;
-  private declare readonly userDataDir: string;
+  declare private readonly sessionName: string;
+  declare private readonly store: Store;
+  declare private readonly userDataDir: string;
   declare storeRemoteSession: (options?: { emit: boolean }) => Promise<void>;
 
   private backup?: { controller: AbortController; run: Promise<void> };

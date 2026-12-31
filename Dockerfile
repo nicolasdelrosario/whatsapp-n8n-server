@@ -4,7 +4,7 @@ WORKDIR /app
 FROM base AS install
 ENV PUPPETEER_SKIP_DOWNLOAD=true
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+RUN npm ci --omit=dev --ignore-scripts
 
 FROM base AS runtime
 ENV NODE_ENV=production

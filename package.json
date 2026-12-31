@@ -8,28 +8,32 @@
     "format": "biome format --write src",
     "lint": "biome lint --write src",
     "check": "biome check src",
+    "typecheck": "tsc",
     "test": "NODE_ENV=test API_KEY=test node --import tsx --test test/*.test.ts",
-    "verify": "npm test && npm run check && tsc --noEmit",
+    "verify": "npm test && npm run check && npm run typecheck",
     "smoke:docker": "sh scripts/smoke-docker.sh"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.2.0",
     "dotenv": "^17.4.2",
     "dotenv-expand": "^13.0.0",
-    "hono": "^4.13.23",
-    "pg": "^8.22.0",
+    "hono": "^4.13.28",
+    "pg": "^8.23.1",
     "qrcode-terminal": "^0.12.0",
-    "unzipper": "0.12.3",
+    "tsx": "^4.23.18",
+    "unzipper": "0.12.5",
     "whatsapp-web.js": "^1.34.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.0",
-    "@types/node": "^25.9.3",
-    "@types/pg": "^8.20.0",
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^25.9.13",
+    "@types/pg": "^8.23.1",
     "@types/qrcode-terminal": "^0.12.2",
-    "tsx": "^4.22.4",
     "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "unzipper": "$unzipper"
   },
   "engines": {
     "node": ">=22"
